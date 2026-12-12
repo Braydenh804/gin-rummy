@@ -91,7 +91,16 @@ func TestTableShell(t *testing.T) {
 		`href="table.css"`,
 		`src="table.js"`,
 		`class="card yours red" data-suit="hearts" data-rank="Q"`,
-		`class="card yours" data-suit="spades" data-rank="8"`,
+		`class="card yours suit-break" data-suit="spades" data-rank="8"`,
+		`name="mode" value="runs-high"`,
+		`name="mode" value="runs-low"`,
+		`name="mode" value="suits-high"`,
+		`name="mode" value="suits-low"`,
+		"Ranks, high to low",
+		"Ranks, low to high",
+		"Suits, high to low",
+		"Suits, low to high",
+		"Tap to choose cards. Drag a card to move it.",
 		`class="card pile" data-suit="spades" data-rank="3"`,
 		`class="card pile top red" data-suit="hearts" data-rank="K"`,
 		`class="card meld-card" data-suit="clubs" data-rank="4"`,
@@ -157,6 +166,9 @@ func TestTableShell(t *testing.T) {
 	}
 	if strings.Contains(emptyBody, "-5") {
 		t.Fatal("empty table hardcoded a total")
+	}
+	if strings.Contains(emptyBody, `action="/arrange"`) {
+		t.Fatal("empty hand offered a sort")
 	}
 	if strings.Contains(emptyBody, "9S-SECRET") {
 		t.Fatal("empty table contains 9S-SECRET")

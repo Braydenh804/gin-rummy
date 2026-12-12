@@ -94,11 +94,14 @@ func TestTwoBrowsersHideSecretCards(t *testing.T) {
 	assertHidden(t, leaderPage, snap.Stock)
 	assertHidden(t, otherPage, snap.Hands[snap.Turn])
 	assertHidden(t, otherPage, snap.Stock)
-	if !strings.Contains(leaderPage, "It is your turn.") || !strings.Contains(leaderPage, "Draw from the stock") {
+	if !strings.Contains(leaderPage, "It is your turn.") || !strings.Contains(leaderPage, `aria-label="Draw from the stock"`) {
 		t.Fatal("leader page did not offer a draw")
 	}
-	if strings.Contains(otherPage, "Draw from the stock") || strings.Contains(otherPage, "It is your turn.") {
+	if strings.Contains(otherPage, `aria-label="Draw from the stock"`) || strings.Contains(otherPage, "It is your turn.") {
 		t.Fatal("the other page offered the leader's move")
+	}
+	if strings.Contains(leaderPage, "Draw from the stock</button>") || strings.Contains(leaderPage, "playable") {
+		t.Fatal("leader page kept a draw button or a server-marked playable card")
 	}
 
 	res := post(t, client, ts.URL+"/draw", cookies[snap.Turn], url.Values{"from": {"deep"}, "index": {"0"}})
@@ -180,6 +183,123 @@ func TestTwoBrowsersHideSecretCards(t *testing.T) {
 	if next.Turn != next.Dealer.Other() {
 		t.Fatal("the non-dealer did not lead")
 	}
+}
+
+func TestArrangeOrdersHandWithoutBroadcast(t *testing.T) {
+	ts, db := newTestServer(t)
+	client := &http.Client{CheckRedirect: func(req *http.Request, via []*http.Request) error {
+		return http.ErrUseLastResponse
+	}}
+	ada := signup(t, client, ts.URL, "ada", "password1")
+	bea := signup(t, client, ts.URL, "bea", "password2")
+	if res := post(t, client, ts.URL+"/deal", ada, nil); res.StatusCode != http.StatusSeeOther {
+		t.Fatalf("deal status %d %s", res.StatusCode, readBody(t, res))
+	} else {
+		res.Body.Close()
+	}
+
+	_, snap := loadSnap(t, db)
+	cookies := [2]*http.Cookie{ada, bea}
+	seat := snap.Turn.Other()
+	hand := append([]game.Card(nil), snap.Hands[seat]...)
+	otherHand := append([]game.Card(nil), snap.Hands[seat.Other()]...)
+	stock := append([]game.Card(nil), snap.Stock...)
+	discard := append([]game.Card(nil), snap.Discard...)
+	turn, phase := snap.Turn, snap.Phase
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, ts.URL+"/events", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.AddCookie(cookies[turn])
+	stream, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer stream.Body.Close()
+	ready := make(chan struct{})
+	got := make(chan string, 1)
+	go readEvent(stream.Body, ready, got)
+	select {
+	case <-ready:
+	case <-time.After(5 * time.Second):
+		t.Fatal("event stream did not open")
+	}
+
+	reversed := make([]game.Card, len(hand))
+	form := url.Values{}
+	for i, card := range hand {
+		reversed[len(hand)-1-i] = card
+	}
+	for _, card := range reversed {
+		form.Add("card", string(card.Suit)+":"+string(card.Rank))
+	}
+	res := post(t, client, ts.URL+"/arrange", cookies[seat], form)
+	if res.StatusCode != http.StatusSeeOther {
+		t.Fatalf("arrange status %d %s", res.StatusCode, readBody(t, res))
+	}
+	res.Body.Close()
+
+	select {
+	case payload := <-got:
+		t.Fatalf("arrange broadcast: %s", payload)
+	case <-time.After(150 * time.Millisecond):
+	}
+
+	_, after := loadSnap(t, db)
+	if after.Turn != turn || after.Phase != phase {
+		t.Fatalf("turn %d phase %s", after.Turn, after.Phase)
+	}
+	if !cardsEqual(after.Hands[seat], reversed) {
+		t.Fatalf("hand order %v", after.Hands[seat])
+	}
+	if !cardsEqual(after.Hands[seat.Other()], otherHand) || !cardsEqual(after.Stock, stock) || !cardsEqual(after.Discard, discard) {
+		t.Fatal("arrange changed another pile")
+	}
+
+	page := get(t, client, ts.URL+"/", cookies[seat])
+	assertHidden(t, page, otherHand)
+	assertHidden(t, page, stock)
+	assertHandOrder(t, page, reversed)
+	otherPage := get(t, client, ts.URL+"/", cookies[turn])
+	assertHidden(t, otherPage, after.Hands[seat])
+	assertHidden(t, otherPage, stock)
+
+	res = post(t, client, ts.URL+"/arrange", cookies[seat], url.Values{
+		"card": {string(hand[0].Suit) + ":" + string(hand[0].Rank)},
+	})
+	if res.StatusCode != http.StatusUnprocessableEntity {
+		t.Fatalf("bad arrange status %d", res.StatusCode)
+	}
+	body := readBody(t, res)
+	if !strings.Contains(body, "That move isn&#39;t legal.") {
+		t.Fatalf("missing refusal: %s", body)
+	}
+	assertHidden(t, body, otherHand)
+	assertHidden(t, body, stock)
+	_, still := loadSnap(t, db)
+	if !cardsEqual(still.Hands[seat], reversed) {
+		t.Fatal("rejected arrange changed the hand")
+	}
+
+	res = post(t, client, ts.URL+"/arrange", cookies[seat], url.Values{"mode": {"runs-low"}})
+	if res.StatusCode != http.StatusSeeOther {
+		t.Fatalf("sort status %d %s", res.StatusCode, readBody(t, res))
+	}
+	res.Body.Close()
+	_, sorted := loadSnap(t, db)
+	if !cardsEqual(sorted.Hands[seat], game.SortRuns(reversed, false)) {
+		t.Fatalf("runs sort %v", sorted.Hands[seat])
+	}
+	if sorted.Turn != turn || sorted.Phase != phase || !cardsEqual(sorted.Hands[seat.Other()], otherHand) || !cardsEqual(sorted.Stock, stock) {
+		t.Fatal("sort changed the table")
+	}
+	sortedPage := get(t, client, ts.URL+"/", cookies[seat])
+	assertHidden(t, sortedPage, otherHand)
+	assertHidden(t, sortedPage, stock)
+	assertHandOrder(t, sortedPage, sorted.Hands[seat])
 }
 
 func newTestServer(t *testing.T) (*httptest.Server, *sql.DB) {
@@ -331,4 +451,28 @@ func cardHTML(card game.Card) string {
 
 func cardJSON(card game.Card) string {
 	return fmt.Sprintf(`"suit":"%s","rank":"%s"`, card.Suit, card.Rank)
+}
+
+func cardsEqual(a, b []game.Card) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	return true
+}
+
+func assertHandOrder(t *testing.T, body string, cards []game.Card) {
+	t.Helper()
+	prev := -1
+	for _, card := range cards {
+		pos := strings.Index(body, cardHTML(card))
+		if pos < 0 || pos < prev {
+			t.Fatalf("page order missing %s %s", card.Rank, card.Suit)
+		}
+		prev = pos
+	}
 }
