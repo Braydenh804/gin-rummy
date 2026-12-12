@@ -1,0 +1,468 @@
+package game
+
+import "fmt"
+
+const (
+	endWentOut   = "went_out"
+	endStalemate = "stalemate"
+)
+
+// HandScore is one player's score for a finished hand.
+// Net is Laid minus Deadwood and may be negative.
+type HandScore struct {
+	Laid     int
+	Deadwood int
+	Net      int
+}
+
+// HandResult is a hand that just ended.
+// End is "went_out" or "stalemate". WentOut is nil for a stalemate.
+// A nil *HandResult from a move means the hand continues.
+type HandResult struct {
+	End     string
+	WentOut *Seat
+	Scores  [2]HandScore
+}
+
+var errMeld = fmt.Errorf("illegal meld")
+
+// StartHand deals one hand from order. The lead hand goes to the other
+// seat, the dealer hand goes to dealer, and that other seat leads.
+// Melds is an empty slice. The result passes Validate.
+func StartHand(dealer Seat, order []Card) (Snapshot, error) {
+	if !dealer.Valid() {
+		return Snapshot{}, fmt.Errorf("start hand: invalid dealer")
+	}
+	lead, dealerHand, opening, stock, err := Deal(order)
+	if err != nil {
+		return Snapshot{}, err
+	}
+	leader := dealer.Other()
+	snap := Snapshot{
+		Stock:      stock,
+		Discard:    []Card{opening},
+		Melds:      []Meld{},
+		Dealer:     dealer,
+		Turn:       leader,
+		Phase:      PhaseDraw,
+		DrawSource: SourceNone,
+	}
+	snap.Hands[leader] = lead
+	snap.Hands[dealer] = dealerHand
+	if err := snap.Validate(); err != nil {
+		return Snapshot{}, err
+	}
+	return snap, nil
+}
+
+// DrawStock takes the next stock card. An empty stock and an empty
+// discard end the hand as a stalemate. An empty stock with cards still
+// in the discard is rejected.
+func DrawStock(snap *Snapshot) (*HandResult, error) {
+	return commit(snap, func(s *Snapshot) (*HandResult, error) {
+		if err := requireDraw(s); err != nil {
+			return nil, err
+		}
+		if ended, result := noCardToDraw(s); ended {
+			return result, nil
+		}
+		if len(s.Stock) == 0 {
+			return nil, fmt.Errorf("draw stock: stock is empty")
+		}
+		card := s.Stock[0]
+		s.Stock = s.Stock[1:]
+		s.Hands[s.Turn] = append(s.Hands[s.Turn], card)
+		s.Drawn = []Card{card}
+		s.DrawSource = SourceStock
+		s.Obligation = nil
+		s.Phase = PhasePlay
+		return nil, nil
+	})
+}
+
+// DrawTop takes the current top discard. It creates no obligation.
+func DrawTop(snap *Snapshot) (*HandResult, error) {
+	return commit(snap, func(s *Snapshot) (*HandResult, error) {
+		if err := requireDraw(s); err != nil {
+			return nil, err
+		}
+		if ended, result := noCardToDraw(s); ended {
+			return result, nil
+		}
+		if len(s.Discard) == 0 {
+			return nil, fmt.Errorf("draw top: discard is empty")
+		}
+		top := s.Discard[len(s.Discard)-1]
+		s.Discard = cloneCardsKeep(s.Discard[:len(s.Discard)-1])
+		s.Hands[s.Turn] = append(s.Hands[s.Turn], top)
+		s.Drawn = []Card{top}
+		s.DrawSource = SourceDiscard
+		s.Obligation = nil
+		s.Phase = PhasePlay
+		return nil, nil
+	})
+}
+
+// DrawDeep takes Discard[index] and every card above it. Index 0 is the
+// oldest card. The chosen card is strictly under the top, becomes the
+// obligation, and is Drawn's last card. Drawn[0] is the old top.
+// The pile is left unchanged when the obligation cannot be laid while
+// still keeping a card to discard.
+func DrawDeep(snap *Snapshot, index int) (*HandResult, error) {
+	return commit(snap, func(s *Snapshot) (*HandResult, error) {
+		if err := requireDraw(s); err != nil {
+			return nil, err
+		}
+		if ended, result := noCardToDraw(s); ended {
+			return result, nil
+		}
+		if index < 0 || index >= len(s.Discard)-1 {
+			return nil, fmt.Errorf("draw deep: index")
+		}
+		pre := cloneCardsKeep(s.Hands[s.Turn])
+		slice := cloneCardsKeep(s.Discard[index:])
+		post := make([]Card, 0, len(pre)+len(slice))
+		post = append(post, pre...)
+		post = append(post, slice...)
+		obligation := slice[0]
+		if !obligationCanBeLaid(s.Melds, s.Opened[s.Turn], pre, post, obligation) {
+			return nil, fmt.Errorf("draw deep: obligation cannot be laid")
+		}
+		drawn := reverseCards(slice)
+		s.Discard = cloneCardsKeep(s.Discard[:index])
+		s.Hands[s.Turn] = append(append([]Card{}, pre...), drawn...)
+		s.Drawn = drawn
+		card := obligation
+		s.Obligation = &card
+		s.DrawSource = SourceDiscard
+		s.Phase = PhasePlay
+		return nil, nil
+	})
+}
+
+// LayNew lays a new set or run from the turn hand. The cards may arrive
+// in any order. A new meld opens the turn player. A lay that would empty
+// the hand is rejected. While an obligation is outstanding and the player
+// has not opened, the meld must include that card or use none of the
+// cards drawn this turn.
+func LayNew(snap *Snapshot, cards []Card) error {
+	_, err := commit(snap, func(s *Snapshot) (*HandResult, error) {
+		if err := requirePlay(s); err != nil {
+			return nil, err
+		}
+		if len(cards) < 3 || !distinctCards(cards) {
+			return nil, fmt.Errorf("lay new: cards")
+		}
+		if !cardsInHand(s.Hands[s.Turn], cards) {
+			return nil, fmt.Errorf("lay new: not in hand")
+		}
+		formed, ok := shapeOf(cards)
+		if !ok {
+			return nil, fmt.Errorf("lay new: not a set or run")
+		}
+		if !s.Opened[s.Turn] && s.Obligation != nil {
+			includes := containsCard(cards, *s.Obligation)
+			if !includes && usesDrawnCard(cards, s.Drawn) {
+				return nil, fmt.Errorf("lay new: opening meld must not use the draw")
+			}
+		}
+		if len(s.Hands[s.Turn]) == len(cards) {
+			return nil, fmt.Errorf("lay new: hand would be empty")
+		}
+		next, err := removeCards(s.Hands[s.Turn], cards)
+		if err != nil {
+			return nil, err
+		}
+		s.Hands[s.Turn] = next
+		s.Melds = append(s.Melds, Meld{
+			Kind:  formed.kind,
+			Cards: laidCards(formed.cards, s.Turn),
+		})
+		s.LaidPoints[s.Turn] += pointsOf(cards)
+		// Opening happens before the obligation is rechecked, so the meld
+		// just laid is a legal place to add that card.
+		s.Opened[s.Turn] = true
+		if err := releaseOrKeepObligation(s, cards); err != nil {
+			return nil, err
+		}
+		return nil, nil
+	})
+	return err
+}
+
+// LayOn adds cards, in order, to an existing meld. Each card must be a
+// legal addition at the moment it is played. A layoff does not open the
+// player. Points go to the player who lays the card.
+func LayOn(snap *Snapshot, meldIndex int, cards []Card) error {
+	_, err := commit(snap, func(s *Snapshot) (*HandResult, error) {
+		if err := requirePlay(s); err != nil {
+			return nil, err
+		}
+		if !s.Opened[s.Turn] {
+			return nil, fmt.Errorf("lay on: player has not opened")
+		}
+		if meldIndex < 0 || meldIndex >= len(s.Melds) {
+			return nil, fmt.Errorf("lay on: meld")
+		}
+		if len(cards) == 0 || !distinctCards(cards) {
+			return nil, fmt.Errorf("lay on: cards")
+		}
+		if !cardsInHand(s.Hands[s.Turn], cards) {
+			return nil, fmt.Errorf("lay on: not in hand")
+		}
+		trial := Meld{
+			Kind:  s.Melds[meldIndex].Kind,
+			Cards: cloneLaid(s.Melds[meldIndex].Cards),
+		}
+		for _, card := range cards {
+			if err := addCardToMeld(&trial, card, s.Turn); err != nil {
+				return nil, fmt.Errorf("lay on: illegal addition")
+			}
+		}
+		if len(s.Hands[s.Turn]) == len(cards) {
+			return nil, fmt.Errorf("lay on: hand would be empty")
+		}
+		next, err := removeCards(s.Hands[s.Turn], cards)
+		if err != nil {
+			return nil, err
+		}
+		s.Hands[s.Turn] = next
+		s.Melds[meldIndex] = trial
+		s.LaidPoints[s.Turn] += pointsOf(cards)
+		if err := releaseOrKeepObligation(s, cards); err != nil {
+			return nil, err
+		}
+		return nil, nil
+	})
+	return err
+}
+
+// Discard discards one card from the turn hand and ends the turn.
+// The discard is illegal while an obligation is still in hand.
+// Discarding the same card just taken from the top of the discard is a
+// pass when the stock is empty, and is illegal while the stock has cards.
+// Discarding the last card goes out. That card scores nothing.
+func Discard(snap *Snapshot, card Card) (*HandResult, error) {
+	return commit(snap, func(s *Snapshot) (*HandResult, error) {
+		if err := requirePlay(s); err != nil {
+			return nil, err
+		}
+		if s.Obligation != nil {
+			return nil, fmt.Errorf("discard: obligation is not on the table")
+		}
+		if !containsCard(s.Hands[s.Turn], card) {
+			return nil, fmt.Errorf("discard: card not in hand")
+		}
+		sameCard := s.DrawSource == SourceDiscard && len(s.Drawn) == 1 && card == s.Drawn[0]
+		if sameCard && len(s.Stock) > 0 {
+			return nil, fmt.Errorf("discard: cannot return the top discard while the stock has cards")
+		}
+		next, err := removeCards(s.Hands[s.Turn], []Card{card})
+		if err != nil {
+			return nil, err
+		}
+		s.Hands[s.Turn] = next
+		s.Discard = append(cloneCardsKeep(s.Discard), card)
+		if len(next) == 0 {
+			seat := s.Turn
+			return &HandResult{
+				End:     endWentOut,
+				WentOut: &seat,
+				Scores:  scoreSnapshot(s),
+			}, nil
+		}
+		if sameCard {
+			if s.PrevPass {
+				return &HandResult{End: endStalemate, Scores: scoreSnapshot(s)}, nil
+			}
+			s.PrevPass = true
+			passTurn(s)
+			return nil, nil
+		}
+		s.PrevPass = false
+		passTurn(s)
+		return nil, nil
+	})
+}
+
+func requireDraw(s *Snapshot) error {
+	if !s.Turn.Valid() {
+		return fmt.Errorf("draw: turn")
+	}
+	if s.Phase != PhaseDraw {
+		return fmt.Errorf("draw: wrong phase")
+	}
+	return nil
+}
+
+func requirePlay(s *Snapshot) error {
+	if !s.Turn.Valid() {
+		return fmt.Errorf("play: turn")
+	}
+	if s.Phase != PhasePlay {
+		return fmt.Errorf("play: wrong phase")
+	}
+	return nil
+}
+
+func noCardToDraw(s *Snapshot) (bool, *HandResult) {
+	if len(s.Stock) == 0 && len(s.Discard) == 0 {
+		return true, &HandResult{End: endStalemate, Scores: scoreSnapshot(s)}
+	}
+	return false, nil
+}
+
+func releaseOrKeepObligation(s *Snapshot, laid []Card) error {
+	if s.Obligation == nil {
+		return nil
+	}
+	if containsCard(laid, *s.Obligation) {
+		s.Obligation = nil
+		return nil
+	}
+	if !obligationStillPossible(s) {
+		return fmt.Errorf("lay: obligation can no longer be laid")
+	}
+	return nil
+}
+
+func obligationStillPossible(s *Snapshot) bool {
+	if s.Obligation == nil {
+		return true
+	}
+	hand := s.Hands[s.Turn]
+	// Before the first lay, cards that were not drawn are the pre-draw hand.
+	// After an opening lay the player is open, and attachment uses the
+	// melds now on the table.
+	preDraw := subtract(hand, s.Drawn)
+	return obligationCanBeLaid(s.Melds, s.Opened[s.Turn], preDraw, hand, *s.Obligation)
+}
+
+func passTurn(s *Snapshot) {
+	s.Phase = PhaseDraw
+	s.Turn = s.Turn.Other()
+	s.Obligation = nil
+	s.DrawSource = SourceNone
+	s.Drawn = nil
+}
+
+func scoreSnapshot(s *Snapshot) [2]HandScore {
+	var scores [2]HandScore
+	for seat := 0; seat < 2; seat++ {
+		deadwood := 0
+		for _, card := range s.Hands[seat] {
+			deadwood += card.Points()
+		}
+		laid := s.LaidPoints[seat]
+		scores[seat] = HandScore{
+			Laid:     laid,
+			Deadwood: deadwood,
+			Net:      laid - deadwood,
+		}
+	}
+	return scores
+}
+
+func pointsOf(cards []Card) int {
+	total := 0
+	for _, card := range cards {
+		total += card.Points()
+	}
+	return total
+}
+
+func cardsInHand(hand, cards []Card) bool {
+	for _, card := range cards {
+		if !containsCard(hand, card) {
+			return false
+		}
+	}
+	return true
+}
+
+func removeCards(hand, cards []Card) ([]Card, error) {
+	next := cloneCardsKeep(hand)
+	for _, card := range cards {
+		cut, ok := removeOne(next, card)
+		if !ok {
+			return nil, fmt.Errorf("missing card")
+		}
+		next = cut
+	}
+	return next, nil
+}
+
+func removeOne(hand []Card, card Card) ([]Card, bool) {
+	for i, have := range hand {
+		if have != card {
+			continue
+		}
+		out := make([]Card, 0, len(hand)-1)
+		out = append(out, hand[:i]...)
+		out = append(out, hand[i+1:]...)
+		return out, true
+	}
+	return nil, false
+}
+
+func reverseCards(cards []Card) []Card {
+	out := make([]Card, len(cards))
+	for i, card := range cards {
+		out[len(cards)-1-i] = card
+	}
+	return out
+}
+
+// commit mutates a clone and publishes it only when the move is legal.
+func commit(snap *Snapshot, fn func(*Snapshot) (*HandResult, error)) (*HandResult, error) {
+	if snap == nil {
+		return nil, fmt.Errorf("nil snapshot")
+	}
+	next := cloneSnapshot(*snap)
+	result, err := fn(&next)
+	if err != nil {
+		return nil, err
+	}
+	*snap = next
+	return result, nil
+}
+
+func cloneSnapshot(s Snapshot) Snapshot {
+	out := s
+	out.Hands[0] = cloneCardsKeep(s.Hands[0])
+	out.Hands[1] = cloneCardsKeep(s.Hands[1])
+	out.Stock = cloneCardsKeep(s.Stock)
+	out.Discard = cloneCardsKeep(s.Discard)
+	out.Drawn = cloneCardsKeep(s.Drawn)
+	if s.Melds == nil {
+		out.Melds = nil
+	} else {
+		out.Melds = make([]Meld, len(s.Melds))
+		for i, meld := range s.Melds {
+			out.Melds[i] = Meld{Kind: meld.Kind, Cards: cloneLaid(meld.Cards)}
+		}
+	}
+	if s.Obligation != nil {
+		card := *s.Obligation
+		out.Obligation = &card
+	}
+	return out
+}
+
+func cloneCardsKeep(cards []Card) []Card {
+	if cards == nil {
+		return nil
+	}
+	out := make([]Card, len(cards))
+	copy(out, cards)
+	return out
+}
+
+func cloneLaid(cards []LaidCard) []LaidCard {
+	if cards == nil {
+		return nil
+	}
+	out := make([]LaidCard, len(cards))
+	copy(out, cards)
+	return out
+}
