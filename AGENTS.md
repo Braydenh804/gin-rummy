@@ -1,0 +1,70 @@
+# Agent guide
+
+This repository is a two-player house rummy web app. The people who play it host it themselves on the public internet, first on a laptop or desktop, later on a Raspberry Pi. Each person uses their own browser. The table can look warm and playful. The rules stay strict.
+
+The repo name says gin. The game is not gin. Do not add knocking, a gin bonus, undercut, or any other classic-gin rule.
+
+## Rules authority
+
+[rules.md](rules.md) is the only rules source. Implement that file. If a house rule changes, edit `rules.md` first and then change the code to match. Do not let the code drift ahead of the file, and do not "correct" the game toward published rummy or gin.
+
+Conventions in that file are engine defaults. Keep them until `rules.md` is edited.
+
+## Stack
+
+Use this stack unless the owner explicitly asks for a different one:
+
+- One Go binary. The game process is the authority for the deck, both hands, and every move.
+- SQLite through `modernc.org/sqlite`, with `CGO_ENABLED=0`, so the same module cross-compiles for Windows and for a Raspberry Pi.
+- Server-rendered HTML, one CSS file, and a little plain JavaScript. No SPA framework and no client-side game store.
+- Server-sent events to tell each browser when the table changes.
+
+A second process must not own the deck or the legality checks.
+
+## Hosting
+
+The game process listens on localhost only. Put Caddy or a Cloudflare Tunnel in front of it and terminate HTTPS there. Login passwords must not travel over plain HTTP. Do not port-forward a raw HTTP listener to the internet.
+
+Keep the session secret in the environment, not in git. Keep the SQLite file out of git. A copy of that file is the backup.
+
+## Accounts and scores
+
+There are exactly two player accounts, created in a first-run setup. After both exist, that setup is closed. There is no public registration. Each browser logs in as one of those two players.
+
+Use two different words for "session":
+
+- A **login session** is the cookie that proves which player a browser is.
+- A **play session** is one sitting: many hands, with a running total per player.
+
+Store play sessions and completed hands in SQLite. For each hand, store how it ended (went out or stalemate), who went out if anyone, and each player's laid points, deadwood, and net. The net is the hand score defined in `rules.md` and may be negative.
+
+The play-session total shown at the table is the sum of that player's hand nets in the current play session. The lifetime total shown nearby is the sum of that player's hand nets across every play session. Treat the hand rows as the source of truth. Do not keep a lifetime counter that can drift away from those rows.
+
+An in-progress hand, including both hands and the stock order, lives on the server.
+
+## Security
+
+The server validates every draw, lay, and discard against `rules.md`. Hiding a button in the browser is not a legality check.
+
+A response to one player never includes the other player's cards or any unrevealed stock card. Hand count, the full discard pile, table melds, stock size, and the totals are public, as `rules.md` says. Do not put secret cards in HTML, URLs, local storage, logs, or a debug route.
+
+On a deeper discard, decide that the obligation card can be laid legally before changing the pile. If it cannot, reject the draw and leave the pile as it was.
+
+Hash passwords with argon2id. Cookies are HttpOnly, Secure, and SameSite. An unauthenticated request receives no game state. One player's login cannot be used to read the other player's hand.
+
+## Fairness
+
+Shuffle once per hand with Fisher-Yates and `crypto/rand`. Deal both 10-card hands and the opening discard from that single order. Do not use `math/rand` for the deck. Do not shuffle the two hands separately. Do not log the permutation, either hand, or the stock.
+
+Choose the first dealer of a play session with `crypto/rand` as well.
+
+## When game logic changes
+
+Confirm these still hold:
+
+- A player goes out only by discarding their last card. A lay that empties the hand is rejected.
+- `A-2-3` and `Q-K-A` are legal. `K-A-2` and `2-A-K` are rejected.
+- A deeper draw that cannot lay the obligation card, and still leave a card to discard, is rejected with the pile unchanged.
+- A player who has not opened may take a deeper card that only fits on the table when they already hold a separate meld of at least 3, and they must lay that meld before the obligation card.
+- Two consecutive passes after the stock is empty end the hand, and both players subtract their remaining cards.
+- The payload for one player contains none of the other player's cards and none of the stock order.
