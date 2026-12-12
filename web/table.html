@@ -8,7 +8,7 @@
   <title>House Rummy</title>
   <link rel="stylesheet" href="table.css">
 </head>
-<body>
+<body{{if and .Act (eq .Phase "draw")}} data-can-draw="yes"{{end}} data-opened="{{if index .Opened $you}}yes{{else}}no{{end}}">
   <div class="shell">
     <header class="banner">
       <div class="title-block">
@@ -51,14 +51,19 @@
         <div class="middle">
           <section class="stock" aria-label="Stock">
             <h2>Stock</h2>
-            <div class="stock-back" aria-hidden="true"></div>
+            {{if and .Act (eq .Phase "draw") (gt .StockCount 0)}}
+              <button type="button" class="stock-back" aria-pressed="false" aria-label="Draw from the stock"></button>
+              <p class="hint">Click twice to draw.</p>
+            {{else}}
+              <div class="stock-back" aria-hidden="true"></div>
+            {{end}}
             <p class="count-line"><strong class="stock-count">{{.StockCount}}</strong> cards</p>
           </section>
 
           <section class="discard" aria-label="Discard pile">
             <h2>Discard</h2>
             {{if .Discard}}
-              <p class="hint">Oldest on the left. The last card is the top.</p>
+              <p class="hint">Oldest on the left. The last card is the top.{{if and .Act (eq .Phase "draw")}} Click a card twice to take it.{{end}}</p>
               {{$tail := slice .Discard 1}}
               {{$last := len $tail}}
               <div class="pile-row">
@@ -114,11 +119,18 @@
           <p class="count-line"><strong class="your-count">{{len .YourHand}}</strong> cards</p>
         </div>
         {{if .YourHand}}
-          <p class="hint">Tap cards to choose them together.</p>
+          <div class="sorts" aria-label="Sort your hand">
+            <form method="POST" action="/arrange"><input type="hidden" name="mode" value="runs-high"><button type="submit">Ranks, high to low</button></form>
+            <form method="POST" action="/arrange"><input type="hidden" name="mode" value="runs-low"><button type="submit">Ranks, low to high</button></form>
+            <form method="POST" action="/arrange"><input type="hidden" name="mode" value="suits-high"><button type="submit">Suits, high to low</button></form>
+            <form method="POST" action="/arrange"><input type="hidden" name="mode" value="suits-low"><button type="submit">Suits, low to high</button></form>
+          </div>
+          <p class="hint">Tap to choose cards. Drag a card to move it.</p>
+          {{$breaks := .SuitBreaks}}
           <div class="hand-row">
-            {{range .YourHand}}
-              <button type="button" class="card yours{{if or (eq .Suit "hearts") (eq .Suit "diamonds")}} red{{end}}" data-suit="{{.Suit}}" data-rank="{{.Rank}}" aria-pressed="false">
-                {{template "face" .}}
+            {{range $i, $card := .YourHand}}
+              <button type="button" class="card yours{{if or (eq $card.Suit "hearts") (eq $card.Suit "diamonds")}} red{{end}}{{if index $breaks $i}} suit-break{{end}}" data-suit="{{$card.Suit}}" data-rank="{{$card.Rank}}" aria-pressed="false">
+                {{template "face" $card}}
               </button>
             {{end}}
           </div>
@@ -127,29 +139,17 @@
         {{end}}
       </section>
 
-      {{if .Act}}
+      {{if and .Act (eq .Phase "play")}}
         <section class="actions" aria-label="Moves">
-          {{if eq .Phase "draw"}}
-            {{if gt .StockCount 0}}
-              <form method="POST" action="/draw"><input type="hidden" name="from" value="stock"><button type="submit">Draw from the stock</button></form>
-            {{end}}
-            {{if .Discard}}
-              <form method="POST" action="/draw"><input type="hidden" name="from" value="top"><button type="submit">Draw the top discard</button></form>
-            {{end}}
-            {{if gt (len .Discard) 1}}
-              <form method="POST" action="/draw" class="needs-cards needs-pile"><input type="hidden" name="from" value="deep"><button type="submit">Take the selected discard</button></form>
-            {{end}}
-          {{else if eq .Phase "play"}}
-            <form method="POST" action="/lay" class="needs-cards"><input type="hidden" name="mode" value="new"><button type="submit">Lay selected as a meld</button></form>
-            {{range $i, $meld := .Melds}}
-              <form method="POST" action="/lay" class="needs-cards">
-                <input type="hidden" name="mode" value="on">
-                <input type="hidden" name="meld" value="{{$i}}">
-                <button type="submit">Lay selected on this meld</button>
-              </form>
-            {{end}}
-            <form method="POST" action="/discard" class="needs-cards needs-one"><button type="submit">Discard the selected card</button></form>
+          <form method="POST" action="/lay" class="needs-cards"><input type="hidden" name="mode" value="new"><button type="submit">Lay selected as a meld</button></form>
+          {{range $i, $meld := .Melds}}
+            <form method="POST" action="/lay" class="needs-cards">
+              <input type="hidden" name="mode" value="on">
+              <input type="hidden" name="meld" value="{{$i}}">
+              <button type="submit">Lay selected on this meld</button>
+            </form>
           {{end}}
+          <form method="POST" action="/discard" class="needs-cards needs-one"><button type="submit">Discard the selected card</button></form>
         </section>
       {{end}}
     </main>

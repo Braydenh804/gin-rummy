@@ -110,6 +110,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("POST /draw", s.draw)
 	s.mux.HandleFunc("POST /lay", s.lay)
 	s.mux.HandleFunc("POST /discard", s.discard)
+	s.mux.HandleFunc("POST /arrange", s.arrange)
 	s.mux.HandleFunc("GET /events", s.events)
 	s.mux.HandleFunc("GET /table.css", s.asset("table.css"))
 	s.mux.HandleFunc("GET /table.js", s.asset("table.js"))
@@ -397,6 +398,63 @@ func (s *Server) discard(w http.ResponseWriter, r *http.Request) {
 		}
 		return game.Discard(snap, cards[0])
 	})
+}
+
+func (s *Server) arrange(w http.ResponseWriter, r *http.Request) {
+	player, ok := s.require(w, r)
+	if !ok {
+		return
+	}
+	unlock := s.lock()
+	defer unlock()
+	sitting, snap, ok := s.live(w)
+	if !ok {
+		return
+	}
+	seat, seated := seatOf(sitting, player.ID)
+	if !seated {
+		http.Error(w, "Log in.", http.StatusForbidden)
+		return
+	}
+	if err := r.ParseForm(); err != nil {
+		s.writeTable(w, http.StatusUnprocessableEntity, player, sitting, snap, "That move isn't legal.")
+		return
+	}
+	next, err := arrangedHand(snap.Hands[seat], r)
+	if err != nil || game.Arrange(&snap, seat, next) != nil {
+		stored, ok := s.reload(w)
+		if !ok {
+			return
+		}
+		s.writeTable(w, http.StatusUnprocessableEntity, player, sitting, stored, "That move isn't legal.")
+		return
+	}
+	if err := snap.Validate(); err != nil {
+		log.Printf("refused to save an invalid hand sitting=%d", sitting.ID)
+		s.fail(w, fmt.Errorf("invalid hand"))
+		return
+	}
+	if err := saveSnap(s.db, sitting.ID, snap); err != nil {
+		s.fail(w, err)
+		return
+	}
+	log.Printf("arrange sitting=%d seat=%d", sitting.ID, seat)
+	http.Redirect(w, r, "/", http.StatusSeeOther)
+}
+
+func arrangedHand(hand []game.Card, r *http.Request) ([]game.Card, error) {
+	switch r.PostForm.Get("mode") {
+	case "runs-high":
+		return game.SortRuns(hand, true), nil
+	case "runs-low":
+		return game.SortRuns(hand, false), nil
+	case "suits-high":
+		return game.SortSuits(hand, true), nil
+	case "suits-low":
+		return game.SortSuits(hand, false), nil
+	default:
+		return parseCards(r.PostForm["card"])
+	}
 }
 
 func (s *Server) move(w http.ResponseWriter, r *http.Request, fn func(*game.Snapshot) (*game.HandResult, error)) {
