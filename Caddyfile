@@ -1,0 +1,7 @@
+# The game listens on loopback only. Caddy terminates HTTPS here.
+# Start the game with PORT=8080, then run: caddy run
+# Do not publish port 8080. A Cloudflare Tunnel can sit here instead:
+#   cloudflared tunnel --url http://127.0.0.1:8080
+https://localhost:8443 {
+	reverse_proxy 127.0.0.1:8080
+}
