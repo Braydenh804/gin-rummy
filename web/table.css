@@ -478,6 +478,71 @@ button.card.pile.top.selected {
   }
 }
 
+.who {
+  margin-top: 0.35rem;
+  color: #ffe7c4;
+}
+
+.actions,
+.panel form,
+.logout {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.actions {
+  margin-top: 0.5rem;
+}
+
+.actions button,
+.panel button,
+.logout button {
+  background: var(--gold);
+  color: var(--ink);
+  border: 0;
+  border-radius: 999px;
+  padding: 0.5rem 0.95rem;
+  cursor: pointer;
+}
+
+.panel {
+  background: var(--plaque);
+  color: var(--ink);
+  border-radius: 1.1rem;
+  padding: 1.25rem;
+  display: grid;
+  gap: 0.7rem;
+  max-width: 32rem;
+  box-shadow: 0 10px 24px rgba(36, 18, 8, 0.28);
+}
+
+.panel h2 {
+  font-size: 1.35rem;
+}
+
+label {
+  display: grid;
+  gap: 0.25rem;
+}
+
+input {
+  font: inherit;
+  padding: 0.45rem 0.6rem;
+  border-radius: 0.55rem;
+  border: 1px solid #c8b49a;
+  background: white;
+}
+
+.error {
+  color: var(--red);
+  font-weight: 700;
+}
+
+.note {
+  color: #6d5642;
+}
+
 @media (prefers-reduced-motion: reduce) {
   button.card.selected {
     transform: none;

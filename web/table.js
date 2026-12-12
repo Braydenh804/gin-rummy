@@ -28,4 +28,45 @@
       paint(button, !button.classList.contains("selected"));
     }
   });
+
+  document.addEventListener("submit", function (event) {
+    var form = event.target;
+    if (!form || !form.classList || !form.classList.contains("needs-cards")) {
+      return;
+    }
+    var stale = form.querySelectorAll("input.picked");
+    for (var i = 0; i < stale.length; i++) {
+      stale[i].remove();
+    }
+    if (form.classList.contains("needs-pile")) {
+      var pile = document.querySelector("button.card.pile.selected");
+      if (!pile) {
+        event.preventDefault();
+        return;
+      }
+      addField(form, "index", pile.getAttribute("data-index"));
+      return;
+    }
+    var cards = document.querySelectorAll("button.card.yours.selected");
+    if (form.classList.contains("needs-one") && cards.length !== 1) {
+      event.preventDefault();
+      return;
+    }
+    if (cards.length === 0) {
+      event.preventDefault();
+      return;
+    }
+    for (var c = 0; c < cards.length; c++) {
+      addField(form, "card", cards[c].getAttribute("data-suit") + ":" + cards[c].getAttribute("data-rank"));
+    }
+  });
+
+  function addField(form, name, value) {
+    var input = document.createElement("input");
+    input.type = "hidden";
+    input.name = name;
+    input.value = value;
+    input.className = "picked";
+    form.appendChild(input);
+  }
 })();

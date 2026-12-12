@@ -2,9 +2,13 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Setup</title>
+  <link rel="stylesheet" href="table.css">
 </head>
 <body>
+  <div class="shell">
+  <div class="panel">
   <h1>Setup</h1>
   {{if .Open}}
   <form method="POST" action="/setup">
@@ -16,6 +20,8 @@
   <p>Setup is closed.</p>
   <p><a href="/login">Log in</a></p>
   {{end}}
-  {{if .Error}}<p>{{.Error}}</p>{{end}}
+  {{if .Error}}<p class="error">{{.Error}}</p>{{end}}
+  </div>
+  </div>
 </body>
 </html>
