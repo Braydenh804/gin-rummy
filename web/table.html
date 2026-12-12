@@ -1,0 +1,136 @@
+{{$you := .You}}
+{{$them := .You.Other}}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>House Rummy</title>
+  <link rel="stylesheet" href="table.css">
+</head>
+<body>
+  <div class="shell">
+    <header class="banner">
+      <div class="title-block">
+        <p class="suits" aria-hidden="true"><span class="red">♥</span> <span>♣</span> <span class="red">♦</span> <span>♠</span></p>
+        <h1>House Rummy</h1>
+        <p class="tagline">A warm table for two.</p>
+      </div>
+      <div class="turn">
+        <p class="whose">{{if eq .Turn $you}}It is your turn.{{else}}It is their turn.{{end}}</p>
+        <p class="phase">{{if eq .Phase "draw"}}Draw a card.{{else if eq .Phase "play"}}Lay, then discard.{{end}}</p>
+      </div>
+    </header>
+
+    <main class="page">
+      <section class="scores" aria-label="Scores">
+        <article class="plaque you">
+          <h2>You <span class="seat-id">Seat {{$you}}</span></h2>
+          <p class="score-line"><span class="score-label">Session</span> <strong class="session-total">{{index .SessionTotals $you}}</strong></p>
+          <p class="score-line"><span class="score-label">Lifetime</span> <strong class="lifetime-total">{{index .LifetimeTotals $you}}</strong></p>
+          <p class="opened">{{if index .Opened $you}}You have opened.{{else}}You have not opened.{{end}}</p>
+        </article>
+        <article class="plaque them">
+          <h2>Them <span class="seat-id">Seat {{$them}}</span></h2>
+          <p class="score-line"><span class="score-label">Session</span> <strong class="session-total">{{index .SessionTotals $them}}</strong></p>
+          <p class="score-line"><span class="score-label">Lifetime</span> <strong class="lifetime-total">{{index .LifetimeTotals $them}}</strong></p>
+          <p class="opened">{{if index .Opened $them}}They have opened.{{else}}They have not opened.{{end}}</p>
+        </article>
+      </section>
+
+      <div class="felt">
+        <section class="opponent" aria-label="Their hand">
+          <h2>Their hand</h2>
+          <div class="back-stack" aria-hidden="true"><span></span><span></span><span></span></div>
+          <p class="count-line"><strong class="opponent-count">{{.OpponentCount}}</strong> cards</p>
+        </section>
+
+        <div class="middle">
+          <section class="stock" aria-label="Stock">
+            <h2>Stock</h2>
+            <div class="stock-back" aria-hidden="true"></div>
+            <p class="count-line"><strong class="stock-count">{{.StockCount}}</strong> cards</p>
+          </section>
+
+          <section class="discard" aria-label="Discard pile">
+            <h2>Discard</h2>
+            {{if .Discard}}
+              <p class="hint">Oldest on the left. The last card is the top.</p>
+              {{$tail := slice .Discard 1}}
+              {{$last := len $tail}}
+              <div class="pile-row">
+                {{range $i, $card := .Discard}}
+                  <button type="button" class="card pile{{if eq $i $last}} top{{end}}{{if or (eq $card.Suit "hearts") (eq $card.Suit "diamonds")}} red{{end}}" data-suit="{{$card.Suit}}" data-rank="{{$card.Rank}}" aria-pressed="false">
+                    {{template "face" $card}}
+                    {{if eq $i $last}}<span class="badge">Top</span>{{end}}
+                  </button>
+                {{end}}
+              </div>
+            {{else}}
+              <p class="empty">The discard pile is empty.</p>
+            {{end}}
+          </section>
+        </div>
+
+        <section class="melds" aria-label="Melds">
+          <h2>Melds</h2>
+          {{if .Melds}}
+            {{range .Melds}}
+              <article class="meld">
+                <h3>{{if eq .Kind "set"}}Set{{else if eq .Kind "run"}}Run{{end}}</h3>
+                <div class="meld-row">
+                  {{range .Cards}}
+                    <figure class="laid">
+                      <div class="card meld-card{{if or (eq .Card.Suit "hearts") (eq .Card.Suit "diamonds")}} red{{end}}" data-suit="{{.Card.Suit}}" data-rank="{{.Card.Rank}}">
+                        {{template "face" .Card}}
+                      </div>
+                      <figcaption>{{if eq .By $you}}Laid by you{{else}}Laid by them{{end}}</figcaption>
+                    </figure>
+                  {{end}}
+                </div>
+              </article>
+            {{end}}
+          {{else}}
+            <p class="empty">No melds on the table yet.</p>
+          {{end}}
+        </section>
+
+        {{with .Obligation}}
+          <section class="obligation" aria-label="Obligation">
+            <div class="card obligation{{if or (eq .Suit "hearts") (eq .Suit "diamonds")}} red{{end}}" data-suit="{{.Suit}}" data-rank="{{.Rank}}">
+              {{template "face" .}}
+            </div>
+            <p>This card has to be laid before the discard.</p>
+          </section>
+        {{end}}
+      </div>
+
+      <section class="your-side" aria-label="Your hand">
+        <div class="your-head">
+          <h2>Your hand</h2>
+          <p class="count-line"><strong class="your-count">{{len .YourHand}}</strong> cards</p>
+        </div>
+        {{if .YourHand}}
+          <p class="hint">Tap cards to choose them together.</p>
+          <div class="hand-row">
+            {{range .YourHand}}
+              <button type="button" class="card yours{{if or (eq .Suit "hearts") (eq .Suit "diamonds")}} red{{end}}" data-suit="{{.Suit}}" data-rank="{{.Rank}}" aria-pressed="false">
+                {{template "face" .}}
+              </button>
+            {{end}}
+          </div>
+        {{else}}
+          <p class="empty">Your hand is empty.</p>
+        {{end}}
+      </section>
+    </main>
+  </div>
+  <script src="table.js"></script>
+</body>
+</html>
+
+{{define "face"}}
+<span class="rank">{{.Rank}}</span>
+<span class="mark" aria-hidden="true">{{if eq .Suit "hearts"}}♥{{else if eq .Suit "diamonds"}}♦{{else if eq .Suit "clubs"}}♣{{else if eq .Suit "spades"}}♠{{end}}</span>
+<span class="suit-name">{{.Suit}}</span>
+{{end}}
