@@ -1,0 +1,11 @@
+# SQLite. A copy of the database file is the backup.
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+
+# Local secrets. The session secret lives in the environment.
+.env
+.env.*
+!.env.example
