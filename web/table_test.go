@@ -13,6 +13,13 @@ import (
 
 var ginTerm = regexp.MustCompile(`(?i)\b(gin|knock(?:ing)?|undercut)\b`)
 
+type shellPage struct {
+	game.PublicView
+	Act     bool
+	Error   string
+	YouName string
+}
+
 // go test runs with the working directory set to this package, web/.
 func TestTableShell(t *testing.T) {
 	htmlSrc, err := os.ReadFile("table.html")
@@ -74,7 +81,7 @@ func TestTableShell(t *testing.T) {
 	}
 
 	var buf bytes.Buffer
-	if err := tmpl.Execute(&buf, view); err != nil {
+	if err := tmpl.Execute(&buf, shellPage{PublicView: view}); err != nil {
 		t.Fatal(err)
 	}
 	body := buf.String()
@@ -131,7 +138,7 @@ func TestTableShell(t *testing.T) {
 		LifetimeTotals: [2]int{0, 0},
 	}
 	buf.Reset()
-	if err := tmpl.Execute(&buf, empty); err != nil {
+	if err := tmpl.Execute(&buf, shellPage{PublicView: empty}); err != nil {
 		t.Fatal(err)
 	}
 	emptyBody := buf.String()

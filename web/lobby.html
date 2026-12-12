@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>House Rummy</title>
+  <link rel="stylesheet" href="table.css">
+</head>
+<body>
+  <div class="shell">
+    <header class="banner">
+      <div class="title-block">
+        <h1>House Rummy</h1>
+        <p class="tagline">A warm table for two.</p>
+      </div>
+      <form method="POST" action="/logout" class="logout"><button type="submit">Log out</button></form>
+    </header>
+    <section class="panel" aria-label="Scores">
+      <h2>You, {{.YouName}}</h2>
+      <p class="score-line"><span class="score-label">Session</span> <strong class="session-total">{{.YourSession}}</strong></p>
+      <p class="score-line"><span class="score-label">Lifetime</span> <strong class="lifetime-total">{{.YourLifetime}}</strong></p>
+      <h2>{{.ThemName}}</h2>
+      <p class="score-line"><span class="score-label">Session</span> <strong class="session-total">{{.TheirSession}}</strong></p>
+      <p class="score-line"><span class="score-label">Lifetime</span> <strong class="lifetime-total">{{.TheirLifetime}}</strong></p>
+      {{if .Note}}<p class="note">{{.Note}}</p>{{end}}
+      {{if .Error}}<p class="error" role="alert">{{.Error}}</p>{{end}}
+      {{if .HasSitting}}
+        <form method="POST" action="/deal"><button type="submit">Deal the next hand</button></form>
+        <form method="POST" action="/sit/end"><button type="submit">End this sitting</button></form>
+      {{else}}
+        <form method="POST" action="/deal"><button type="submit">Deal a hand</button></form>
+      {{end}}
+    </section>
+  </div>
+  <script src="refresh.js"></script>
+</body>
+</html>

@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>House Rummy</title>
+  <link rel="stylesheet" href="table.css">
+</head>
+<body>
+  <div class="shell">
+    <header class="banner">
+      <div class="title-block">
+        <h1>House Rummy</h1>
+        <p class="tagline">Waiting for the other player.</p>
+      </div>
+      <form method="POST" action="/logout" class="logout"><button type="submit">Log out</button></form>
+    </header>
+    <section class="panel">
+      <p>{{.YouName}}, your account is ready. The other player still needs to create theirs.</p>
+    </section>
+  </div>
+  <script src="refresh.js"></script>
+</body>
+</html>

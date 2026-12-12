@@ -15,7 +15,9 @@
         <p class="suits" aria-hidden="true"><span class="red">♥</span> <span>♣</span> <span class="red">♦</span> <span>♠</span></p>
         <h1>House Rummy</h1>
         <p class="tagline">A warm table for two.</p>
+        {{if .YouName}}<p class="who">You are {{.YouName}}.</p>{{end}}
       </div>
+      <form method="POST" action="/logout" class="logout"><button type="submit">Log out</button></form>
       <div class="turn">
         <p class="whose">{{if eq .Turn $you}}It is your turn.{{else}}It is their turn.{{end}}</p>
         <p class="phase">{{if eq .Phase "draw"}}Draw a card.{{else if eq .Phase "play"}}Lay, then discard.{{end}}</p>
@@ -23,6 +25,7 @@
     </header>
 
     <main class="page">
+      {{if .Error}}<p class="error" role="alert">{{.Error}}</p>{{end}}
       <section class="scores" aria-label="Scores">
         <article class="plaque you">
           <h2>You <span class="seat-id">Seat {{$you}}</span></h2>
@@ -60,7 +63,7 @@
               {{$last := len $tail}}
               <div class="pile-row">
                 {{range $i, $card := .Discard}}
-                  <button type="button" class="card pile{{if eq $i $last}} top{{end}}{{if or (eq $card.Suit "hearts") (eq $card.Suit "diamonds")}} red{{end}}" data-suit="{{$card.Suit}}" data-rank="{{$card.Rank}}" aria-pressed="false">
+                  <button type="button" class="card pile{{if eq $i $last}} top{{end}}{{if or (eq $card.Suit "hearts") (eq $card.Suit "diamonds")}} red{{end}}" data-suit="{{$card.Suit}}" data-rank="{{$card.Rank}}" data-index="{{$i}}" aria-pressed="false">
                     {{template "face" $card}}
                     {{if eq $i $last}}<span class="badge">Top</span>{{end}}
                   </button>
@@ -123,8 +126,35 @@
           <p class="empty">Your hand is empty.</p>
         {{end}}
       </section>
+
+      {{if .Act}}
+        <section class="actions" aria-label="Moves">
+          {{if eq .Phase "draw"}}
+            {{if gt .StockCount 0}}
+              <form method="POST" action="/draw"><input type="hidden" name="from" value="stock"><button type="submit">Draw from the stock</button></form>
+            {{end}}
+            {{if .Discard}}
+              <form method="POST" action="/draw"><input type="hidden" name="from" value="top"><button type="submit">Draw the top discard</button></form>
+            {{end}}
+            {{if gt (len .Discard) 1}}
+              <form method="POST" action="/draw" class="needs-cards needs-pile"><input type="hidden" name="from" value="deep"><button type="submit">Take the selected discard</button></form>
+            {{end}}
+          {{else if eq .Phase "play"}}
+            <form method="POST" action="/lay" class="needs-cards"><input type="hidden" name="mode" value="new"><button type="submit">Lay selected as a meld</button></form>
+            {{range $i, $meld := .Melds}}
+              <form method="POST" action="/lay" class="needs-cards">
+                <input type="hidden" name="mode" value="on">
+                <input type="hidden" name="meld" value="{{$i}}">
+                <button type="submit">Lay selected on this meld</button>
+              </form>
+            {{end}}
+            <form method="POST" action="/discard" class="needs-cards needs-one"><button type="submit">Discard the selected card</button></form>
+          {{end}}
+        </section>
+      {{end}}
     </main>
   </div>
+  <script src="refresh.js"></script>
   <script src="table.js"></script>
 </body>
 </html>

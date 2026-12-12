@@ -2,15 +2,21 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Log in</title>
+  <link rel="stylesheet" href="table.css">
 </head>
 <body>
+  <div class="shell">
+  <div class="panel">
   <h1>Log in</h1>
   <form method="POST" action="/login">
     <label>Username <input name="username" autocomplete="username" required></label>
     <label>Password <input name="password" type="password" autocomplete="current-password" required></label>
     <button type="submit">Log in</button>
   </form>
-  {{if .Error}}<p>{{.Error}}</p>{{end}}
+  {{if .Error}}<p class="error">{{.Error}}</p>{{end}}
+  </div>
+  </div>
 </body>
 </html>
