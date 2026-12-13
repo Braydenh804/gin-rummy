@@ -210,6 +210,64 @@ func TestAccounts(t *testing.T) {
 	})
 }
 
+func TestRenamePlayers(t *testing.T) {
+	t.Setenv("SESSION_SECRET", "test-session-secret")
+	db := openAuthDB(t)
+	ada, err := CreatePlayer(db, "ada", "password1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	bea, err := CreatePlayer(db, "bea", "password2")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var hash string
+	if err := db.QueryRow(`SELECT password_hash FROM players WHERE id = ?`, ada.ID).Scan(&hash); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := RenamePlayers(db, map[int64]string{}); err == nil || !strings.Contains(err.Error(), "username is empty") {
+		t.Fatalf("empty map: %v", err)
+	}
+	if err := RenamePlayers(db, map[int64]string{ada.ID: "  ", bea.ID: "bea"}); err == nil || !strings.Contains(err.Error(), "username is empty") {
+		t.Fatalf("blank name: %v", err)
+	}
+	if err := RenamePlayers(db, map[int64]string{ada.ID: strings.Repeat("n", 33), bea.ID: "bea"}); err == nil || !strings.Contains(err.Error(), "longer than 32") {
+		t.Fatalf("long name: %v", err)
+	}
+	if err := RenamePlayers(db, map[int64]string{ada.ID: "bea", bea.ID: "bea"}); err == nil || !strings.Contains(err.Error(), "already taken") {
+		t.Fatalf("duplicate: %v", err)
+	}
+	var unchanged string
+	if err := db.QueryRow(`SELECT username FROM players WHERE id = ?`, ada.ID).Scan(&unchanged); err != nil {
+		t.Fatal(err)
+	}
+	if unchanged != "ada" {
+		t.Fatalf("rejected rename changed the name to %q", unchanged)
+	}
+
+	if err := RenamePlayers(db, map[int64]string{ada.ID: "bea", bea.ID: "ada"}); err != nil {
+		t.Fatal(err)
+	}
+	var adaName, beaName, hashAfter string
+	if err := db.QueryRow(`SELECT username, password_hash FROM players WHERE id = ?`, ada.ID).Scan(&adaName, &hashAfter); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.QueryRow(`SELECT username FROM players WHERE id = ?`, bea.ID).Scan(&beaName); err != nil {
+		t.Fatal(err)
+	}
+	if adaName != "bea" || beaName != "ada" {
+		t.Fatalf("swap ada=%q bea=%q", adaName, beaName)
+	}
+	if hashAfter != hash {
+		t.Fatal("rename changed the password hash")
+	}
+	player, err := Authenticate(db, "bea", "password1")
+	if err != nil || player.ID != ada.ID {
+		t.Fatalf("login after rename: %+v %v", player, err)
+	}
+}
+
 func TestMissingSessionSecret(t *testing.T) {
 	t.Setenv("SESSION_SECRET", "")
 	db := openAuthDB(t)

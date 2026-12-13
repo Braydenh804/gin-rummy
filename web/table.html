@@ -31,7 +31,11 @@
         <h1>House Rummy</h1>
         <p class="tagline">A warm table for two.</p>
       </div>
-      <form method="POST" action="/logout" class="logout"><button type="submit">Log out</button></form>
+      <nav class="nav-links" aria-label="Pages">
+        <a href="/history">History</a>
+        <a href="/admin">Admin</a>
+        <form method="POST" action="/logout" class="logout"><button type="submit">Log out</button></form>
+      </nav>
       <div class="turn">
         <p class="whose">{{if eq .Turn $you}}It is your turn.{{else}}It is their turn.{{end}}</p>
         <p class="phase">{{if eq .Phase "draw"}}Draw a card.{{else if eq .Phase "play"}}Lay, then discard.{{end}}</p>

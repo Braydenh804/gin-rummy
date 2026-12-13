@@ -324,6 +324,274 @@ func TestArrangeOrdersHandWithoutBroadcast(t *testing.T) {
 	}
 }
 
+func TestAdminAndHistory(t *testing.T) {
+	ts, db := newTestServer(t)
+	client := &http.Client{CheckRedirect: func(req *http.Request, via []*http.Request) error {
+		return http.ErrUseLastResponse
+	}}
+	ada := signup(t, client, ts.URL, "ada", "password1")
+	bea := signup(t, client, ts.URL, "bea", "password2")
+
+	for _, path := range []string{"/admin", "/history"} {
+		res := getStatus(t, client, ts.URL+path, nil)
+		assertLoginRedirect(t, res)
+	}
+
+	if res := post(t, client, ts.URL+"/deal", ada, nil); res.StatusCode != http.StatusSeeOther {
+		t.Fatalf("deal %d %s", res.StatusCode, readBody(t, res))
+	} else {
+		res.Body.Close()
+	}
+	_, snap := loadSnap(t, db)
+	adminPage := get(t, client, ts.URL+"/admin", ada)
+	if !strings.Contains(adminPage, "Throw this hand away") || !strings.Contains(adminPage, `href="/history"`) {
+		t.Fatal("admin page did not offer reset and history")
+	}
+	assertHidden(t, adminPage, snap.Hands[game.Seat0])
+	assertHidden(t, adminPage, snap.Hands[game.Seat1])
+	assertHidden(t, adminPage, snap.Stock)
+	historyPage := get(t, client, ts.URL+"/history", bea)
+	if !strings.Contains(historyPage, "No finished hands yet.") {
+		t.Fatal("history showed a hand before one was finished")
+	}
+	assertHidden(t, historyPage, snap.Hands[game.Seat0])
+	assertHidden(t, historyPage, snap.Stock)
+
+	res := post(t, client, ts.URL+"/admin/reset", nil, url.Values{"confirm": {"yes"}})
+	assertLoginRedirect(t, res)
+	if _, _, live, err := store.LoadLive(db); err != nil || !live {
+		t.Fatal("logged-out reset cleared the hand")
+	}
+
+	res = post(t, client, ts.URL+"/admin/reset", ada, nil)
+	if res.StatusCode != http.StatusUnprocessableEntity {
+		t.Fatalf("reset without confirmation %d", res.StatusCode)
+	}
+	body := readBody(t, res)
+	if !strings.Contains(body, "Check the box to throw this hand away.") {
+		t.Fatalf("confirmation error: %s", body)
+	}
+	assertHidden(t, body, snap.Hands[game.Seat0])
+	assertHidden(t, body, snap.Stock)
+	if _, _, live, err := store.LoadLive(db); err != nil || !live {
+		t.Fatal("unconfirmed reset cleared the hand")
+	}
+
+	sitting, ok, err := store.OpenSitting(db)
+	if err != nil || !ok {
+		t.Fatal(err)
+	}
+	went := sitting.Seat0
+	if err := store.RecordResult(db, sitting.ID, sitting.Seat0, "went_out", &went, [2]store.ScoreRow{
+		{PlayerID: sitting.Seat0, Laid: 10, Deadwood: 0, Net: 10},
+		{PlayerID: sitting.Seat1, Laid: 0, Deadwood: 5, Net: -5},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if netFor(t, db, "ada") != 10 || netFor(t, db, "bea") != -5 {
+		t.Fatalf("nets ada %d bea %d", netFor(t, db, "ada"), netFor(t, db, "bea"))
+	}
+
+	res = post(t, client, ts.URL+"/admin/reset", ada, url.Values{"confirm": {"yes"}})
+	if res.StatusCode != http.StatusUnprocessableEntity {
+		t.Fatalf("reset with no hand %d %s", res.StatusCode, readBody(t, res))
+	}
+	body = readBody(t, res)
+	if !strings.Contains(body, "No hand is on the table.") {
+		t.Fatalf("empty reset: %s", body)
+	}
+	if _, _, live, err := store.LoadLive(db); err != nil || live {
+		t.Fatal("empty reset created a hand")
+	}
+	if hands := handCount(t, db); hands != 1 {
+		t.Fatalf("hands %d", hands)
+	}
+
+	if res = post(t, client, ts.URL+"/deal", bea, nil); res.StatusCode != http.StatusSeeOther {
+		t.Fatalf("second deal %d %s", res.StatusCode, readBody(t, res))
+	} else {
+		res.Body.Close()
+	}
+	_, discarded := loadSnap(t, db)
+	res = post(t, client, ts.URL+"/admin/reset", ada, url.Values{"confirm": {"yes"}})
+	if res.StatusCode != http.StatusSeeOther || res.Header.Get("Location") != "/admin?note=reset" {
+		t.Fatalf("reset %d %s", res.StatusCode, res.Header.Get("Location"))
+	}
+	res.Body.Close()
+	if _, _, live, err := store.LoadLive(db); err != nil || live {
+		t.Fatal("confirmed reset left the hand")
+	}
+	if _, ok, err := store.OpenSitting(db); err != nil || !ok {
+		t.Fatal("reset ended the sitting")
+	}
+	if netFor(t, db, "ada") != 10 || netFor(t, db, "bea") != -5 {
+		t.Fatal("reset changed the recorded nets")
+	}
+	if hands := handCount(t, db); hands != 1 {
+		t.Fatalf("reset wrote a hand, count %d", hands)
+	}
+	lobby := get(t, client, ts.URL+"/", ada)
+	if strings.Contains(lobby, "It is your turn.") || !strings.Contains(lobby, `href="/admin"`) || !strings.Contains(lobby, `href="/history"`) {
+		t.Fatal("reset did not return to the lobby")
+	}
+	assertHidden(t, lobby, discarded.Hands[game.Seat0])
+	assertHidden(t, lobby, discarded.Hands[game.Seat1])
+	assertHidden(t, lobby, discarded.Stock)
+	adminPage = get(t, client, ts.URL+"/admin?note=reset", ada)
+	if !strings.Contains(adminPage, "The hand on the table was thrown away.") || !strings.Contains(adminPage, "No hand is on the table.") {
+		t.Fatal("admin page did not confirm the reset")
+	}
+	assertHidden(t, adminPage, discarded.Stock)
+
+	historyPage = get(t, client, ts.URL+"/history", bea)
+	if !strings.Contains(historyPage, "ada went out.") || !strings.Contains(historyPage, "Dealt by ada.") {
+		t.Fatalf("history result: %s", historyPage)
+	}
+	if !strings.Contains(historyPage, "laid 10, deadwood 0, score <strong>10</strong>") || !strings.Contains(historyPage, "laid 0, deadwood 5, score <strong>-5</strong>") {
+		t.Fatalf("history scores: %s", historyPage)
+	}
+	if !strings.Contains(historyPage, `class="lifetime-total">10<`) || !strings.Contains(historyPage, `class="lifetime-total">-5<`) {
+		t.Fatal("history lifetime did not match the hand")
+	}
+	assertHidden(t, historyPage, discarded.Stock)
+	for _, path := range []string{"/admin", "/history"} {
+		res = getStatus(t, client, ts.URL+path, nil)
+		body = readBody(t, res)
+		if res.StatusCode != http.StatusSeeOther || strings.Contains(body, "ada") || strings.Contains(body, "laid 10") {
+			t.Fatalf("logged-out %s %d %s", path, res.StatusCode, body)
+		}
+	}
+
+	latest, found, err := store.LatestHand(db)
+	if err != nil || !found {
+		t.Fatal(err)
+	}
+	bad := url.Values{"hand": {strconv.FormatInt(latest.ID, 10)}}
+	for _, score := range latest.Scores {
+		bad.Set(fmt.Sprintf("laid-%d", score.PlayerID), "0")
+		bad.Set(fmt.Sprintf("dead-%d", score.PlayerID), "0")
+	}
+	bad.Set(fmt.Sprintf("laid-%d", sitting.Seat0), "-1")
+	res = post(t, client, ts.URL+"/admin/last-hand", ada, bad)
+	if res.StatusCode != http.StatusUnprocessableEntity {
+		t.Fatalf("bad score %d", res.StatusCode)
+	}
+	body = readBody(t, res)
+	if !strings.Contains(body, "Laid points and deadwood must be zero or more.") {
+		t.Fatalf("bad score body: %s", body)
+	}
+	if netFor(t, db, "ada") != 10 {
+		t.Fatal("rejected score was saved")
+	}
+
+	good := url.Values{"hand": {strconv.FormatInt(latest.ID, 10)}}
+	good.Set(fmt.Sprintf("laid-%d", sitting.Seat0), "40")
+	good.Set(fmt.Sprintf("dead-%d", sitting.Seat0), "0")
+	good.Set(fmt.Sprintf("laid-%d", sitting.Seat1), "0")
+	good.Set(fmt.Sprintf("dead-%d", sitting.Seat1), "5")
+	res = post(t, client, ts.URL+"/admin/last-hand", bea, good)
+	if res.StatusCode != http.StatusSeeOther || res.Header.Get("Location") != "/admin?note=scores" {
+		t.Fatalf("save scores %d %s", res.StatusCode, res.Header.Get("Location"))
+	}
+	res.Body.Close()
+	if netFor(t, db, "ada") != 40 || netFor(t, db, "bea") != -5 {
+		t.Fatalf("nets after edit ada %d bea %d", netFor(t, db, "ada"), netFor(t, db, "bea"))
+	}
+	historyPage = get(t, client, ts.URL+"/history", ada)
+	if !strings.Contains(historyPage, "laid 40, deadwood 0, score <strong>40</strong>") || !strings.Contains(historyPage, `class="lifetime-total">40<`) {
+		t.Fatalf("history did not follow the edit: %s", historyPage)
+	}
+	lobby = get(t, client, ts.URL+"/", ada)
+	if !strings.Contains(lobby, `class="lifetime-total">40<`) {
+		t.Fatal("lobby lifetime did not follow the edit")
+	}
+
+	firstID := latest.ID
+	if err := store.RecordResult(db, sitting.ID, sitting.Seat1, "stalemate", nil, [2]store.ScoreRow{
+		{PlayerID: sitting.Seat0, Laid: 7, Deadwood: 0, Net: 7},
+		{PlayerID: sitting.Seat1, Laid: 2, Deadwood: 0, Net: 2},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	stale := url.Values{"hand": {strconv.FormatInt(firstID, 10)}}
+	stale.Set(fmt.Sprintf("laid-%d", sitting.Seat0), "1")
+	stale.Set(fmt.Sprintf("dead-%d", sitting.Seat0), "0")
+	stale.Set(fmt.Sprintf("laid-%d", sitting.Seat1), "1")
+	stale.Set(fmt.Sprintf("dead-%d", sitting.Seat1), "0")
+	res = post(t, client, ts.URL+"/admin/last-hand", ada, stale)
+	if res.StatusCode != http.StatusUnprocessableEntity {
+		t.Fatalf("stale hand %d", res.StatusCode)
+	}
+	body = readBody(t, res)
+	if !strings.Contains(body, "That hand is no longer the latest.") {
+		t.Fatalf("stale body: %s", body)
+	}
+	if netFor(t, db, "ada") != 47 || netFor(t, db, "bea") != -3 {
+		t.Fatalf("stale edit changed nets ada %d bea %d", netFor(t, db, "ada"), netFor(t, db, "bea"))
+	}
+	historyPage = get(t, client, ts.URL+"/history", bea)
+	stalemateAt := strings.Index(historyPage, "Stalemate.")
+	editedAt := strings.Index(historyPage, "score <strong>40</strong>")
+	if stalemateAt < 0 || editedAt < 0 || stalemateAt > editedAt {
+		t.Fatal("history did not list the newest hand first")
+	}
+
+	adaID := playerIDByName(t, db, "ada")
+	beaID := playerIDByName(t, db, "bea")
+	res = post(t, client, ts.URL+"/admin/usernames", ada, url.Values{
+		fmt.Sprintf("name-%d", adaID): {"bea"},
+		fmt.Sprintf("name-%d", beaID): {"bea"},
+	})
+	if res.StatusCode != http.StatusUnprocessableEntity {
+		t.Fatalf("taken username %d", res.StatusCode)
+	}
+	body = readBody(t, res)
+	if !strings.Contains(body, "username is already taken") {
+		t.Fatalf("taken username body: %s", body)
+	}
+	if netFor(t, db, "ada") != 47 {
+		t.Fatal("rejected rename changed the account")
+	}
+	res = post(t, client, ts.URL+"/admin/usernames", ada, url.Values{
+		fmt.Sprintf("name-%d", adaID): {strings.Repeat("n", 33)},
+		fmt.Sprintf("name-%d", beaID): {"bea"},
+	})
+	if res.StatusCode != http.StatusUnprocessableEntity {
+		t.Fatalf("long username %d", res.StatusCode)
+	}
+	body = readBody(t, res)
+	if !strings.Contains(body, "longer than 32") {
+		t.Fatalf("long username body: %s", body)
+	}
+
+	res = post(t, client, ts.URL+"/admin/usernames", ada, url.Values{
+		fmt.Sprintf("name-%d", adaID): {"ada-new"},
+		fmt.Sprintf("name-%d", beaID): {"bea"},
+	})
+	if res.StatusCode != http.StatusSeeOther || res.Header.Get("Location") != "/admin?note=names" {
+		t.Fatalf("rename %d %s", res.StatusCode, res.Header.Get("Location"))
+	}
+	res.Body.Close()
+	adminPage = get(t, client, ts.URL+"/admin?note=names", ada)
+	if !strings.Contains(adminPage, "Usernames saved.") || !strings.Contains(adminPage, "ada-new") || !strings.Contains(adminPage, `value="ada-new"`) {
+		t.Fatalf("rename page: %s", adminPage)
+	}
+	historyPage = get(t, client, ts.URL+"/history", bea)
+	if !strings.Contains(historyPage, "ada-new went out.") || strings.Contains(historyPage, ">ada<") {
+		t.Fatalf("history kept the old name: %s", historyPage)
+	}
+	res = post(t, client, ts.URL+"/login", nil, url.Values{"username": {"ada-new"}, "password": {"password1"}})
+	if res.StatusCode != http.StatusSeeOther {
+		t.Fatalf("login with the new name %d %s", res.StatusCode, readBody(t, res))
+	}
+	res.Body.Close()
+	res = post(t, client, ts.URL+"/login", nil, url.Values{"username": {"ada"}, "password": {"password1"}})
+	if res.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("old username still logged in: %d", res.StatusCode)
+	}
+	res.Body.Close()
+}
+
 func newTestServer(t *testing.T) (*httptest.Server, *sql.DB) {
 	t.Helper()
 	t.Setenv("SESSION_SECRET", "test-secret")
@@ -442,6 +710,51 @@ func loadSnap(t *testing.T, db *sql.DB) (int64, game.Snapshot) {
 		t.Fatal(err)
 	}
 	return sessionID, snap
+}
+
+func getStatus(t *testing.T, client *http.Client, rawURL string, cookie *http.Cookie) *http.Response {
+	t.Helper()
+	req, err := http.NewRequest(http.MethodGet, rawURL, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cookie != nil {
+		req.AddCookie(cookie)
+	}
+	res, err := client.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return res
+}
+
+func assertLoginRedirect(t *testing.T, res *http.Response) {
+	t.Helper()
+	body := readBody(t, res)
+	if res.StatusCode != http.StatusSeeOther || res.Header.Get("Location") != "/login" {
+		t.Fatalf("login redirect %d %s %s", res.StatusCode, res.Header.Get("Location"), body)
+	}
+	if strings.Contains(body, "ada") || strings.Contains(body, "Throw this hand away") || strings.Contains(body, "Lifetime") {
+		t.Fatalf("logged-out body leaked: %s", body)
+	}
+}
+
+func handCount(t *testing.T, db *sql.DB) int {
+	t.Helper()
+	var n int
+	if err := db.QueryRow(`SELECT COUNT(*) FROM hands`).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	return n
+}
+
+func playerIDByName(t *testing.T, db *sql.DB, username string) int64 {
+	t.Helper()
+	var id int64
+	if err := db.QueryRow(`SELECT id FROM players WHERE username = ?`, username).Scan(&id); err != nil {
+		t.Fatal(err)
+	}
+	return id
 }
 
 func netFor(t *testing.T, db *sql.DB, username string) int {

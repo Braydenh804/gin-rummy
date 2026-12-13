@@ -3,7 +3,19 @@ package store
 import (
 	"database/sql"
 	"errors"
+	"fmt"
 	"time"
+)
+
+var (
+	// ErrNoFinishedHand means there is no completed hand to edit.
+	ErrNoFinishedHand = errors.New("no finished hand")
+	// ErrStaleHand means the form names a hand that is no longer the latest.
+	ErrStaleHand = errors.New("that hand is no longer the latest")
+	// ErrScore means laid points or deadwood is missing or negative.
+	ErrScore = errors.New("laid points and deadwood must be zero or more")
+	// ErrHandPlayers means the scores are not for the two players in that hand.
+	ErrHandPlayers = errors.New("those players are not in that hand")
 )
 
 // Player is an account row. The lower id sits in seat 0 for a sitting.
@@ -228,4 +240,286 @@ func sumNets(db *sql.DB, query string, args ...any) (map[int64]int, error) {
 
 func timestamp() string {
 	return time.Now().UTC().Format(time.RFC3339)
+}
+
+// ScoreEdit is one player's laid points, deadwood, and net on a finished hand.
+type ScoreEdit struct {
+	PlayerID int64
+	Username string
+	Laid     int
+	Deadwood int
+	Net      int
+}
+
+// FinishedHand is one completed hand. Scores are in seat order: seat 0, then seat 1.
+type FinishedHand struct {
+	ID          int64
+	SessionID   int64
+	Ended       string
+	WentOutID   int64
+	WentOutName string
+	DealerID    int64
+	DealerName  string
+	FinishedAt  string
+	Scores      [2]ScoreEdit
+}
+
+// SittingHistory is one play session and the hands finished in it, newest hand first.
+type SittingHistory struct {
+	ID         int64
+	StartedAt  string
+	EndedAt    string
+	Open       bool
+	Seat0      int64
+	Seat1      int64
+	Seat0Name  string
+	Seat1Name  string
+	Seat0Total int
+	Seat1Total int
+	Hands      []FinishedHand
+}
+
+// ClearLive deletes the hand in progress and writes no score.
+func ClearLive(db *sql.DB) error {
+	_, err := db.Exec(`DELETE FROM live_hand WHERE id = 1`)
+	return err
+}
+
+// LiveExists reports whether a hand is on the table.
+// It does not read the snapshot.
+func LiveExists(db *sql.DB) (bool, error) {
+	var n int
+	if err := db.QueryRow(`SELECT COUNT(*) FROM live_hand WHERE id = 1`).Scan(&n); err != nil {
+		return false, err
+	}
+	return n == 1, nil
+}
+
+// History returns every sitting that has a finished hand, newest sitting first.
+// It does not read the live snapshot.
+func History(db *sql.DB) ([]SittingHistory, error) {
+	sittings, err := loadHistorySittings(db)
+	if err != nil {
+		return nil, err
+	}
+	hands, err := loadHistoryHands(db)
+	if err != nil {
+		return nil, err
+	}
+	scores, err := loadHistoryScores(db)
+	if err != nil {
+		return nil, err
+	}
+	bySession := map[int64]*SittingHistory{}
+	for i := range sittings {
+		bySession[sittings[i].ID] = &sittings[i]
+	}
+	for _, hand := range hands {
+		sitting := bySession[hand.SessionID]
+		if sitting == nil {
+			return nil, fmt.Errorf("hand %d has no sitting", hand.ID)
+		}
+		pair, err := orderedScores(sitting.Seat0, sitting.Seat1, scores[hand.ID])
+		if err != nil {
+			return nil, err
+		}
+		hand.Scores = pair
+		sitting.Seat0Total += pair[0].Net
+		sitting.Seat1Total += pair[1].Net
+		sitting.Hands = append(sitting.Hands, hand)
+	}
+	return sittings, nil
+}
+
+// LatestHand returns the newest completed hand.
+func LatestHand(db *sql.DB) (FinishedHand, bool, error) {
+	sittings, err := History(db)
+	if err != nil {
+		return FinishedHand{}, false, err
+	}
+	if len(sittings) == 0 || len(sittings[0].Hands) == 0 {
+		return FinishedHand{}, false, nil
+	}
+	return sittings[0].Hands[0], true, nil
+}
+
+// UpdateLatestScores rewrites laid points and deadwood on the newest completed hand.
+// Net is stored as laid minus deadwood. An older hand id is refused.
+func UpdateLatestScores(db *sql.DB, handID int64, scores [2]ScoreRow) error {
+	for _, score := range scores {
+		if score.Laid < 0 || score.Deadwood < 0 {
+			return ErrScore
+		}
+	}
+	if scores[0].PlayerID == 0 || scores[0].PlayerID == scores[1].PlayerID {
+		return ErrHandPlayers
+	}
+
+	tx, err := db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+
+	var latest int64
+	if err := tx.QueryRow(`SELECT COALESCE(MAX(id), 0) FROM hands`).Scan(&latest); err != nil {
+		return err
+	}
+	if latest == 0 {
+		return ErrNoFinishedHand
+	}
+	if latest != handID {
+		return ErrStaleHand
+	}
+
+	rows, err := tx.Query(`SELECT player_id FROM hand_scores WHERE hand_id = ?`, handID)
+	if err != nil {
+		return err
+	}
+	have := map[int64]struct{}{}
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			rows.Close()
+			return err
+		}
+		have[id] = struct{}{}
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return err
+	}
+	rows.Close()
+	if len(have) != 2 {
+		return fmt.Errorf("hand scores")
+	}
+	for _, score := range scores {
+		if _, ok := have[score.PlayerID]; !ok {
+			return ErrHandPlayers
+		}
+		res, err := tx.Exec(`
+			UPDATE hand_scores
+			SET laid_points = ?, deadwood = ?, net = ?
+			WHERE hand_id = ? AND player_id = ?`,
+			score.Laid, score.Deadwood, score.Laid-score.Deadwood, handID, score.PlayerID,
+		)
+		if err != nil {
+			return err
+		}
+		n, err := res.RowsAffected()
+		if err != nil {
+			return err
+		}
+		if n != 1 {
+			return fmt.Errorf("hand score")
+		}
+	}
+	return tx.Commit()
+}
+
+func loadHistorySittings(db *sql.DB) ([]SittingHistory, error) {
+	rows, err := db.Query(`
+		SELECT p.id, p.started_at, p.ended_at, p.seat0_player_id, p.seat1_player_id, a.username, b.username
+		FROM play_sessions p
+		JOIN players a ON a.id = p.seat0_player_id
+		JOIN players b ON b.id = p.seat1_player_id
+		WHERE EXISTS (SELECT 1 FROM hands h WHERE h.play_session_id = p.id)
+		ORDER BY p.id DESC`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []SittingHistory
+	for rows.Next() {
+		var sitting SittingHistory
+		var ended sql.NullString
+		if err := rows.Scan(
+			&sitting.ID, &sitting.StartedAt, &ended,
+			&sitting.Seat0, &sitting.Seat1, &sitting.Seat0Name, &sitting.Seat1Name,
+		); err != nil {
+			return nil, err
+		}
+		if ended.Valid {
+			sitting.EndedAt = ended.String
+		} else {
+			sitting.Open = true
+		}
+		out = append(out, sitting)
+	}
+	return out, rows.Err()
+}
+
+func loadHistoryHands(db *sql.DB) ([]FinishedHand, error) {
+	rows, err := db.Query(`
+		SELECT h.id, h.play_session_id, h.ended, h.went_out_player_id, h.dealer_player_id, h.finished_at,
+			d.username, w.username
+		FROM hands h
+		JOIN players d ON d.id = h.dealer_player_id
+		LEFT JOIN players w ON w.id = h.went_out_player_id
+		ORDER BY h.id DESC`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []FinishedHand
+	for rows.Next() {
+		var hand FinishedHand
+		var wentID sql.NullInt64
+		var wentName sql.NullString
+		if err := rows.Scan(
+			&hand.ID, &hand.SessionID, &hand.Ended, &wentID, &hand.DealerID, &hand.FinishedAt,
+			&hand.DealerName, &wentName,
+		); err != nil {
+			return nil, err
+		}
+		if wentID.Valid {
+			hand.WentOutID = wentID.Int64
+		}
+		if wentName.Valid {
+			hand.WentOutName = wentName.String
+		}
+		out = append(out, hand)
+	}
+	return out, rows.Err()
+}
+
+func loadHistoryScores(db *sql.DB) (map[int64][]ScoreEdit, error) {
+	rows, err := db.Query(`
+		SELECT hs.hand_id, hs.player_id, p.username, hs.laid_points, hs.deadwood, hs.net
+		FROM hand_scores hs
+		JOIN players p ON p.id = hs.player_id
+		ORDER BY hs.hand_id, hs.player_id`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[int64][]ScoreEdit{}
+	for rows.Next() {
+		var handID int64
+		var score ScoreEdit
+		if err := rows.Scan(&handID, &score.PlayerID, &score.Username, &score.Laid, &score.Deadwood, &score.Net); err != nil {
+			return nil, err
+		}
+		out[handID] = append(out[handID], score)
+	}
+	return out, rows.Err()
+}
+
+func orderedScores(seat0, seat1 int64, rows []ScoreEdit) ([2]ScoreEdit, error) {
+	var out [2]ScoreEdit
+	var n int
+	for _, row := range rows {
+		switch row.PlayerID {
+		case seat0:
+			out[0] = row
+			n++
+		case seat1:
+			out[1] = row
+			n++
+		}
+	}
+	if n != 2 || out[0].PlayerID == 0 || out[1].PlayerID == 0 {
+		return out, fmt.Errorf("hand scores")
+	}
+	return out, nil
 }
