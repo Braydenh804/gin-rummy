@@ -35,6 +35,34 @@ func TestMigrateCreatesTheSchema(t *testing.T) {
 	}
 }
 
+func TestMigrateAddsOpeningTotal(t *testing.T) {
+	db := openTestDB(t)
+	if _, err := db.Exec(`CREATE TABLE players (
+		id INTEGER PRIMARY KEY,
+		username TEXT NOT NULL UNIQUE,
+		password_hash TEXT NOT NULL,
+		created_at TEXT NOT NULL
+	)`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO players (username, password_hash, created_at) VALUES ('ada', 'x', 't')`); err != nil {
+		t.Fatal(err)
+	}
+	if err := Migrate(db); err != nil {
+		t.Fatal(err)
+	}
+	if err := Migrate(db); err != nil {
+		t.Fatal(err)
+	}
+	var opening int
+	if err := db.QueryRow(`SELECT opening_total FROM players WHERE username = 'ada'`).Scan(&opening); err != nil {
+		t.Fatal(err)
+	}
+	if opening != 0 {
+		t.Fatalf("opening %d", opening)
+	}
+}
+
 func TestPlayersStopAtTwo(t *testing.T) {
 	db := openTestDB(t)
 	if err := Migrate(db); err != nil {

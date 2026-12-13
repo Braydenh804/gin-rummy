@@ -17,7 +17,7 @@ Use this stack unless the owner explicitly asks for a different one:
 - One Go binary. The game process is the authority for the deck, both hands, and every move.
 - SQLite through `modernc.org/sqlite`, with `CGO_ENABLED=0`, so the same module cross-compiles for Windows and for a Raspberry Pi.
 - Server-rendered HTML, one CSS file, and a little plain JavaScript. No SPA framework and no client-side game store.
-- Server-sent events to tell each browser when the table changes.
+- A WebSocket tells each browser when the table changes.
 
 A second process must not own the deck or the legality checks.
 
@@ -38,7 +38,7 @@ Use two different words for "session":
 
 Store play sessions and completed hands in SQLite. For each hand, store how it ended (went out or stalemate), who went out if anyone, and each player's laid points, deadwood, and net. The net is the hand score defined in `rules.md` and may be negative.
 
-The play-session total shown at the table is the sum of that player's hand nets in the current play session. The lifetime total shown nearby is the sum of that player's hand nets across every play session. Treat the hand rows as the source of truth. Do not keep a lifetime counter that can drift away from those rows.
+The play-session total shown at the table is the sum of that player's hand nets in the current play session. The lifetime total shown nearby is that player's opening balance plus the sum of that player's hand nets across every play session. The opening balance is prior in-person play. It is not a hand. Treat the hand rows as the source of truth for stored hands. Do not keep a lifetime counter that can drift away from those rows.
 
 An in-progress hand, including both hands and the stock order, lives on the server.
 

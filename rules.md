@@ -163,6 +163,10 @@ After the 10-card deal, turn the next stock card face up. That card starts the d
 
 The dealer alternates each hand. The other player takes the first turn of the hand. The first dealer of a play session is chosen at random, with the same shuffle standard as the deck (`crypto/rand`, as required in AGENTS.md).
 
+### Lifetime totals
+
+The lifetime total is that player's opening balance plus the sum of that player's hand nets from every stored hand. The opening balance is the score from play before those hands were stored. It is not a hand, it is not listed in the history, and it is not part of a sitting total. A sitting total is only the sum of hand nets in that sitting.
+
 ### The pass
 
 Taking the top discard and discarding that same card is legal only when the stock is already empty. That is the pass defined above. While the stock still has cards, that discard is illegal. Cards that arrived above an obligation card may still be discarded on that turn if they are still in hand.

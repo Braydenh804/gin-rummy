@@ -1,7 +1,6 @@
 package server
 
 import (
-	"bufio"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -15,6 +14,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/coder/websocket"
 
 	"github.com/Braydenh804/gin-rummy/internal/auth"
 	"github.com/Braydenh804/gin-rummy/internal/game"
@@ -43,36 +44,14 @@ func TestTwoBrowsersHideSecretCards(t *testing.T) {
 	bea := signup(t, client, ts.URL, "bea", "password2")
 	cookies := [2]*http.Cookie{ada, bea}
 
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, ts.URL+"/events", nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	req.AddCookie(ada)
-	stream, err := http.DefaultClient.Do(req)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer stream.Body.Close()
-	ready := make(chan struct{})
-	got := make(chan string, 1)
-	go readEvent(stream.Body, ready, got)
-
-	select {
-	case <-ready:
-	case <-time.After(5 * time.Second):
-		t.Fatal("event stream did not open")
-	}
+	conn := openEvents(t, ts.URL, ada)
 	if res := post(t, client, ts.URL+"/deal", ada, nil); res.StatusCode != http.StatusSeeOther {
 		t.Fatalf("deal status %d %s", res.StatusCode, readBody(t, res))
 	}
 
-	var payload string
-	select {
-	case payload = <-got:
-	case <-time.After(5 * time.Second):
-		t.Fatal("event stream had no table event")
+	payload, ok := readSocket(t, conn, 5*time.Second)
+	if !ok {
+		t.Fatal("socket had no table message")
 	}
 
 	sessionID, snap := loadSnap(t, db)
@@ -207,26 +186,7 @@ func TestArrangeOrdersHandWithoutBroadcast(t *testing.T) {
 	discard := append([]game.Card(nil), snap.Discard...)
 	turn, phase := snap.Turn, snap.Phase
 
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, ts.URL+"/events", nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	req.AddCookie(cookies[turn])
-	stream, err := http.DefaultClient.Do(req)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer stream.Body.Close()
-	ready := make(chan struct{})
-	got := make(chan string, 1)
-	go readEvent(stream.Body, ready, got)
-	select {
-	case <-ready:
-	case <-time.After(5 * time.Second):
-		t.Fatal("event stream did not open")
-	}
+	conn := openEvents(t, ts.URL, cookies[turn])
 
 	reversed := make([]game.Card, len(hand))
 	form := url.Values{}
@@ -242,10 +202,8 @@ func TestArrangeOrdersHandWithoutBroadcast(t *testing.T) {
 	}
 	res.Body.Close()
 
-	select {
-	case payload := <-got:
+	if payload, ok := readSocket(t, conn, 150*time.Millisecond); ok {
 		t.Fatalf("arrange broadcast: %s", payload)
-	case <-time.After(150 * time.Millisecond):
 	}
 
 	_, after := loadSnap(t, db)
@@ -724,20 +682,140 @@ func readBody(t *testing.T, res *http.Response) string {
 	return string(body)
 }
 
-func readEvent(body io.Reader, ready chan struct{}, got chan string) {
-	reader := bufio.NewReader(body)
-	for {
-		line, err := reader.ReadString('\n')
+func TestOriginAllowed(t *testing.T) {
+	req := httptest.NewRequest(http.MethodGet, "http://127.0.0.1:8080/events", nil)
+	req.Host = "127.0.0.1:8080"
+	req.RemoteAddr = "127.0.0.1:40000"
+	req.Header.Set("Origin", "http://127.0.0.1:8080")
+	if !originAllowed(req) {
+		t.Fatal("direct visit")
+	}
+	req.Header.Set("Origin", "http://127.0.0.1:9999")
+	if originAllowed(req) {
+		t.Fatal("other port")
+	}
+	req.Header.Set("Origin", "https://table.example")
+	if !originAllowed(req) {
+		t.Fatal("tunnel")
+	}
+	req.RemoteAddr = "203.0.113.5:40000"
+	if originAllowed(req) {
+		t.Fatal("remote https origin")
+	}
+	req.Header.Set("Origin", "")
+	if originAllowed(req) {
+		t.Fatal("missing origin")
+	}
+}
+
+func TestEventsSocket(t *testing.T) {
+	ts, _ := newTestServer(t)
+	client := &http.Client{CheckRedirect: func(req *http.Request, via []*http.Request) error {
+		return http.ErrUseLastResponse
+	}}
+	ada := signup(t, client, ts.URL, "ada", "password1")
+	page, err := url.Parse(ts.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	same := page.Scheme + "://" + page.Host
+
+	assertDialStatus(t, ts.URL, same, nil, http.StatusUnauthorized)
+	assertDialStatus(t, ts.URL, "http://evil.example", ada, http.StatusForbidden)
+
+	openEvents(t, ts.URL, ada)
+	tunnel, resp, err := websocket.Dial(context.Background(), eventsURL(ts.URL), &websocket.DialOptions{
+		HTTPHeader: socketHeader(ada, "https://table.example"),
+	})
+	if resp != nil && resp.Body != nil {
+		resp.Body.Close()
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { tunnel.Close(websocket.StatusNormalClosure, "") })
+	msg, ok := readSocket(t, tunnel, 5*time.Second)
+	if !ok || msg != `{"ready":true}` {
+		t.Fatalf("tunnel socket ready: %s", msg)
+	}
+}
+
+func assertDialStatus(t *testing.T, base, origin string, cookie *http.Cookie, status int) {
+	t.Helper()
+	conn, resp, err := dialEvents(base, origin, cookie)
+	if conn != nil {
+		conn.Close(websocket.StatusNormalClosure, "")
+	}
+	if resp != nil && resp.Body != nil {
+		resp.Body.Close()
+	}
+	got := 0
+	if resp != nil {
+		got = resp.StatusCode
+	}
+	if err == nil || got != status {
+		t.Fatalf("dial status %d want %d: %v", got, status, err)
+	}
+}
+
+func openEvents(t *testing.T, base string, cookie *http.Cookie) *websocket.Conn {
+	t.Helper()
+	page, err := url.Parse(base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	conn, resp, err := dialEvents(base, page.Scheme+"://"+page.Host, cookie)
+	if err != nil {
+		if resp != nil {
+			resp.Body.Close()
+		}
+		t.Fatal(err)
+	}
+	if resp != nil && resp.Body != nil {
+		resp.Body.Close()
+	}
+	t.Cleanup(func() { conn.Close(websocket.StatusNormalClosure, "") })
+	msg, ok := readSocket(t, conn, 5*time.Second)
+	if !ok || msg != `{"ready":true}` {
+		t.Fatalf("socket ready: %s", msg)
+	}
+	return conn
+}
+
+func dialEvents(base, origin string, cookie *http.Cookie) (*websocket.Conn, *http.Response, error) {
+	return websocket.Dial(context.Background(), eventsURL(base), &websocket.DialOptions{
+		HTTPHeader: socketHeader(cookie, origin),
+	})
+}
+
+func socketHeader(cookie *http.Cookie, origin string) http.Header {
+	header := http.Header{}
+	header.Set("Origin", origin)
+	if cookie != nil {
+		header.Set("Cookie", cookie.Name+"="+cookie.Value)
+	}
+	return header
+}
+
+func eventsURL(httpBase string) string {
+	return "ws" + strings.TrimPrefix(httpBase, "http") + "/events"
+}
+
+func readSocket(t *testing.T, conn *websocket.Conn, wait time.Duration) (string, bool) {
+	t.Helper()
+	got := make(chan string, 1)
+	go func() {
+		_, data, err := conn.Read(context.Background())
 		if err != nil {
 			return
 		}
-		if strings.HasPrefix(line, ": ok") {
-			close(ready)
-		}
-		if strings.HasPrefix(line, "data: ") {
-			got <- strings.TrimSpace(strings.TrimPrefix(line, "data: "))
-			return
-		}
+		got <- string(data)
+	}()
+	select {
+	case msg := <-got:
+		return msg, true
+	case <-time.After(wait):
+		return "", false
 	}
 }
 

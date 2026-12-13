@@ -163,12 +163,14 @@ func RecordResult(db *sql.DB, sessionID, dealerID int64, end string, wentOut *in
 }
 
 // Nets returns sitting totals and lifetime totals keyed by player id.
-// Lifetime is the sum of every hand net. There is no separate counter.
+// Lifetime is the opening balance plus the sum of every hand net.
+// The opening balance is prior in-person play. Hands do not change it.
 func Nets(db *sql.DB, sessionID int64) (session, lifetime map[int64]int, err error) {
 	lifetime, err = sumNets(db, `
-		SELECT player_id, COALESCE(SUM(net), 0)
-		FROM hand_scores
-		GROUP BY player_id`)
+		SELECT p.id, p.opening_total + COALESCE(SUM(hs.net), 0)
+		FROM players p
+		LEFT JOIN hand_scores hs ON hs.player_id = p.id
+		GROUP BY p.id`)
 	if err != nil {
 		return nil, nil, err
 	}

@@ -117,6 +117,26 @@ func TestHistoryResetAndLastHand(t *testing.T) {
 	if session[ada] != 40 || session[bea] != -10 || lifetime[ada] != 50 || lifetime[bea] != -15 {
 		t.Fatalf("updated nets session %d %d lifetime %d %d", session[ada], session[bea], lifetime[ada], lifetime[bea])
 	}
+	if _, err := db.Exec(`UPDATE players SET opening_total = 4825 WHERE id = ?`, ada); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`UPDATE players SET opening_total = 3775 WHERE id = ?`, bea); err != nil {
+		t.Fatal(err)
+	}
+	session, lifetime, err = Nets(db, second.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if session[ada] != 40 || session[bea] != -10 || lifetime[ada] != 4875 || lifetime[bea] != 3760 {
+		t.Fatalf("opening nets session %d %d lifetime %d %d", session[ada], session[bea], lifetime[ada], lifetime[bea])
+	}
+	hist, err = History(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if hist[0].Seat0Total != 40 || hist[0].Seat1Total != -10 {
+		t.Fatalf("opening changed the sitting totals %d %d", hist[0].Seat0Total, hist[0].Seat1Total)
+	}
 	latest, ok, err = LatestHand(db)
 	if err != nil || !ok || latest.Scores[0].Laid != 40 || latest.Scores[0].Net != 40 || latest.Scores[1].Deadwood != 10 {
 		t.Fatalf("saved hand %+v ok %v err %v", latest, ok, err)

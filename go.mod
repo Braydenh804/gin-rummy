@@ -3,6 +3,7 @@ module github.com/Braydenh804/gin-rummy
 go 1.26.0
 
 require (
+	github.com/coder/websocket v1.8.16
 	golang.org/x/crypto v0.61.0
 	modernc.org/sqlite v1.64.0
 )

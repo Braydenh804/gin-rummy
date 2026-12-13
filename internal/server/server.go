@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"crypto/rand"
 	"database/sql"
 	"encoding/json"
@@ -8,11 +9,16 @@ import (
 	"html/template"
 	"log"
 	"math/big"
+	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
+
+	"github.com/coder/websocket"
 
 	"github.com/Braydenh804/gin-rummy/internal/auth"
 	"github.com/Braydenh804/gin-rummy/internal/game"
@@ -574,26 +580,79 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	flusher, ok := w.(http.Flusher)
-	if !ok {
-		http.Error(w, "streaming is not available", http.StatusInternalServerError)
+	if !originAllowed(r) {
+		http.Error(w, "Forbidden.", http.StatusForbidden)
 		return
 	}
-	w.Header().Set("Content-Type", "text/event-stream")
-	w.Header().Set("Cache-Control", "no-store")
+	// originAllowed already decided, including a tunnel whose Origin is the public site.
+	conn, err := websocket.Accept(w, r, &websocket.AcceptOptions{InsecureSkipVerify: true})
+	if err != nil {
+		return
+	}
+	defer conn.Close(websocket.StatusNormalClosure, "")
+
+	// CloseRead ends this handler when the browser drops. Moves stay on POST.
+	ctx := conn.CloseRead(context.Background())
 	ch := s.hub.add(player.ID)
 	defer s.hub.remove(ch)
-	fmt.Fprintf(w, ": ok\n\n")
-	flusher.Flush()
+	if err := writeSocket(ctx, conn, []byte(`{"ready":true}`)); err != nil {
+		return
+	}
+
+	ping := time.NewTicker(30 * time.Second)
+	defer ping.Stop()
 	for {
 		select {
-		case <-r.Context().Done():
+		case <-ctx.Done():
 			return
+		case <-ping.C:
+			if err := pingSocket(ctx, conn); err != nil {
+				return
+			}
 		case payload := <-ch:
-			fmt.Fprintf(w, "event: table\ndata: %s\n\n", payload)
-			flusher.Flush()
+			if err := writeSocket(ctx, conn, payload); err != nil {
+				return
+			}
 		}
 	}
+}
+
+func writeSocket(ctx context.Context, conn *websocket.Conn, payload []byte) error {
+	wctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	return conn.Write(wctx, websocket.MessageText, payload)
+}
+
+func pingSocket(ctx context.Context, conn *websocket.Conn) error {
+	pctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	return conn.Ping(pctx)
+}
+
+// originAllowed reports whether this browser may open the table socket.
+// A direct visit has an Origin host that matches the request host.
+// A tunnel on this machine dials the loopback listener and keeps the browser's https Origin.
+func originAllowed(r *http.Request) bool {
+	parsed, err := url.Parse(r.Header.Get("Origin"))
+	if err != nil || parsed.Host == "" {
+		return false
+	}
+	if parsed.Scheme != "http" && parsed.Scheme != "https" {
+		return false
+	}
+	if strings.EqualFold(parsed.Host, r.Host) {
+		return true
+	}
+	return parsed.Scheme == "https" && loopbackPeer(r.RemoteAddr)
+}
+
+func loopbackPeer(remoteAddr string) bool {
+	host, _, err := net.SplitHostPort(remoteAddr)
+	if err != nil {
+		return false
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
 }
 
 func (s *Server) require(w http.ResponseWriter, r *http.Request) (auth.Player, bool) {

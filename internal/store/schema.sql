@@ -1,13 +1,15 @@
 -- House rummy schema.
 -- A login session is the cookie that proves which player a browser is.
 -- A play session is one sitting of many hands.
--- Lifetime score is the sum of hand_scores.net. There is no lifetime counter.
+-- Lifetime score is players.opening_total plus the sum of hand_scores.net.
+-- opening_total is prior in-person play. Hands do not update it.
 
 CREATE TABLE IF NOT EXISTS players (
     id INTEGER PRIMARY KEY,
     username TEXT NOT NULL UNIQUE,
     password_hash TEXT NOT NULL,
-    created_at TEXT NOT NULL
+    created_at TEXT NOT NULL,
+    opening_total INTEGER NOT NULL DEFAULT 0
 );
 
 -- Setup creates two players and then closes. The trigger is the backstop.
