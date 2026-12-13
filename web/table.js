@@ -256,7 +256,7 @@
     form.submit();
   }
 
-  // The green outline is decided here from the cards already on the page.
+  // The yellow outline is decided here from the cards already on the page.
   // The server still rejects a deeper draw that cannot lay the obligation.
   function rankIndex(rank) {
     for (var i = 0; i < RANKS.length; i++) {
