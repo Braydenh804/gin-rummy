@@ -1,6 +1,9 @@
 package game
 
-import "fmt"
+import (
+	"fmt"
+	"strings"
+)
 
 // Seat is a place at the table. Seat 0 and seat 1 are the only seats.
 // Play-session totals and lifetime totals are indexed by seat.
@@ -294,6 +297,124 @@ func cardWithPlayer(s Snapshot, card Card) bool {
 		}
 	}
 	return false
+}
+
+// PlayZone is one seat's melds as the table draws them.
+// Groups are melds that seat started. Singles are cards that seat
+// laid onto a meld the other seat started. This is display only.
+type PlayZone struct {
+	Groups  []Meld
+	Singles []SingleLay
+}
+
+// SingleLay is one card added to the other player's meld.
+type SingleLay struct {
+	Laid LaidCard
+	Kind MeldKind
+}
+
+// Zone groups the public melds for the seat that should see them.
+// A meld stays with the seat that started it. A card laid onto the
+// other seat's meld is returned alone, not as another copy of that meld.
+func (v PublicView) Zone(seat Seat) PlayZone {
+	var zone PlayZone
+	for _, meld := range v.Melds {
+		if meld.Owner() == seat {
+			zone.Groups = append(zone.Groups, meld)
+			continue
+		}
+		for _, laid := range meld.OtherCards() {
+			if laid.By == seat {
+				zone.Singles = append(zone.Singles, SingleLay{Laid: laid, Kind: meld.Kind})
+			}
+		}
+	}
+	if zone.Groups == nil {
+		zone.Groups = []Meld{}
+	}
+	if zone.Singles == nil {
+		zone.Singles = []SingleLay{}
+	}
+	return zone
+}
+
+// Owner is the seat that started this meld.
+// The opening lay is one contiguous block. Later cards are added at
+// the ends, so the starter is the longest same-seat block. An equal
+// length prefers the block nearer the middle, then the earlier block.
+func (m Meld) Owner() Seat {
+	if len(m.Cards) == 0 {
+		return Seat0
+	}
+	bestStart, bestN := 0, 1
+	bestSeat := m.Cards[0].By
+	for i := 0; i < len(m.Cards); {
+		j := i + 1
+		for j < len(m.Cards) && m.Cards[j].By == m.Cards[i].By {
+			j++
+		}
+		n := j - i
+		if betterOwnerBlock(i, n, bestStart, bestN, len(m.Cards)) {
+			bestStart, bestN, bestSeat = i, n, m.Cards[i].By
+		}
+		i = j
+	}
+	return bestSeat
+}
+
+func betterOwnerBlock(start, n, bestStart, bestN, length int) bool {
+	if n != bestN {
+		return n > bestN
+	}
+	center := length - 1
+	dist := absInt(2*start + n - 1 - center)
+	bestDist := absInt(2*bestStart + bestN - 1 - center)
+	if dist != bestDist {
+		return dist < bestDist
+	}
+	return start < bestStart
+}
+
+func absInt(n int) int {
+	if n < 0 {
+		return -n
+	}
+	return n
+}
+
+// OwnCards returns the cards laid by the seat that started the meld,
+// in meld order.
+func (m Meld) OwnCards() []LaidCard {
+	owner := m.Owner()
+	out := make([]LaidCard, 0, len(m.Cards))
+	for _, laid := range m.Cards {
+		if laid.By == owner {
+			out = append(out, laid)
+		}
+	}
+	return out
+}
+
+// OtherCards returns cards the other seat laid onto this meld, in meld order.
+func (m Meld) OtherCards() []LaidCard {
+	owner := m.Owner()
+	out := make([]LaidCard, 0, len(m.Cards))
+	for _, laid := range m.Cards {
+		if laid.By != owner {
+			out = append(out, laid)
+		}
+	}
+	return out
+}
+
+// CardList is the full meld, in order, for the browser's layoff check.
+// Splitting the visible cards must not drop a card from that check.
+func (m Meld) CardList() string {
+	parts := make([]string, len(m.Cards))
+	for i, laid := range m.Cards {
+		parts[i] = string(laid.Card.Suit) + ":" + string(laid.Card.Rank)
+	}
+	return strings.Join(parts, " ")
 }
 
 func cloneCards(cards []Card) []Card {

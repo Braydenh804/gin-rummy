@@ -35,9 +35,10 @@ type Server struct {
 
 type tablePage struct {
 	game.PublicView
-	Act     bool
-	Error   string
-	YouName string
+	Act      bool
+	Error    string
+	YouName  string
+	ThemName string
 }
 
 type lobbyPage struct {
@@ -592,11 +593,16 @@ func (s *Server) require(w http.ResponseWriter, r *http.Request) (auth.Player, b
 func (s *Server) writeTable(w http.ResponseWriter, status int, player auth.Player, sitting store.Sitting, snap game.Snapshot, msg string) {
 	seat, _ := seatOf(sitting, player.ID)
 	session, lifetime := s.seatTotals(sitting)
+	youName, themName := sitting.Seat0Name, sitting.Seat1Name
+	if seat == game.Seat1 {
+		youName, themName = sitting.Seat1Name, sitting.Seat0Name
+	}
 	page := tablePage{
 		PublicView: snap.Public(seat, session, lifetime),
 		Act:        snap.Turn == seat,
 		Error:      msg,
-		YouName:    player.Username,
+		YouName:    youName,
+		ThemName:   themName,
 	}
 	s.render(w, status, s.table, page)
 }

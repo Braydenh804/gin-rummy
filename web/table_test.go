@@ -15,9 +15,10 @@ var ginTerm = regexp.MustCompile(`(?i)\b(gin|knock(?:ing)?|undercut)\b`)
 
 type shellPage struct {
 	game.PublicView
-	Act     bool
-	Error   string
-	YouName string
+	Act      bool
+	Error    string
+	YouName  string
+	ThemName string
 }
 
 // go test runs with the working directory set to this package, web/.
@@ -63,14 +64,26 @@ func TestTableShell(t *testing.T) {
 			{Suit: game.Spades, Rank: game.Three},
 			{Suit: game.Hearts, Rank: game.King},
 		},
-		Melds: []game.Meld{{
-			Kind: game.MeldSet,
-			Cards: []game.LaidCard{
-				{Card: game.Card{Suit: game.Clubs, Rank: game.Four}, By: game.Seat0},
-				{Card: game.Card{Suit: game.Diamonds, Rank: game.Four}, By: game.Seat1},
-				{Card: game.Card{Suit: game.Spades, Rank: game.Four}, By: game.Seat0},
+		Melds: []game.Meld{
+			{
+				Kind: game.MeldSet,
+				Cards: []game.LaidCard{
+					{Card: game.Card{Suit: game.Clubs, Rank: game.Four}, By: game.Seat0},
+					{Card: game.Card{Suit: game.Hearts, Rank: game.Four}, By: game.Seat0},
+					{Card: game.Card{Suit: game.Spades, Rank: game.Four}, By: game.Seat0},
+					{Card: game.Card{Suit: game.Diamonds, Rank: game.Four}, By: game.Seat1},
+				},
 			},
-		}},
+			{
+				Kind: game.MeldRun,
+				Cards: []game.LaidCard{
+					{Card: game.Card{Suit: game.Clubs, Rank: game.Seven}, By: game.Seat0},
+					{Card: game.Card{Suit: game.Clubs, Rank: game.Eight}, By: game.Seat1},
+					{Card: game.Card{Suit: game.Clubs, Rank: game.Nine}, By: game.Seat1},
+					{Card: game.Card{Suit: game.Clubs, Rank: game.Ten}, By: game.Seat1},
+				},
+			},
+		},
 		StockCount:     21,
 		Turn:           game.Seat0,
 		Phase:          game.PhasePlay,
@@ -81,7 +94,7 @@ func TestTableShell(t *testing.T) {
 	}
 
 	var buf bytes.Buffer
-	if err := tmpl.Execute(&buf, shellPage{PublicView: view}); err != nil {
+	if err := tmpl.Execute(&buf, shellPage{PublicView: view, YouName: "Ada", ThemName: "Bea"}); err != nil {
 		t.Fatal(err)
 	}
 	body := buf.String()
@@ -105,8 +118,13 @@ func TestTableShell(t *testing.T) {
 		`class="card pile" data-suit="spades" data-rank="3"`,
 		`class="card pile top red" data-suit="hearts" data-rank="K"`,
 		`class="card meld-card" data-suit="clubs" data-rank="4"`,
-		"Laid by you",
-		"Laid by them",
+		`data-cards="clubs:4 hearts:4 spades:4 diamonds:4"`,
+		`data-cards="clubs:7 clubs:8 clubs:9 clubs:10"`,
+		"Added to a set",
+		"Added to a run",
+		`class="plaque you"`,
+		`class="plaque them"`,
+		`class="heart" aria-hidden="true">❤️</span>`,
 		`class="session-total">24<`,
 		`class="session-total">0<`,
 		`class="lifetime-total">40<`,
@@ -118,13 +136,53 @@ func TestTableShell(t *testing.T) {
 		`class="stock-count">21<`,
 		"It is your turn.",
 		"Lay, then discard.",
-		"You have opened.",
-		"They have not opened.",
+		">Ada <",
+		">Bea <",
+		"Opened",
+		"Not opened",
 		"♥",
 	} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("missing %q\n%s", want, body)
 		}
+	}
+	youAt := strings.Index(body, `class="plaque you"`)
+	themAt := strings.Index(body, `class="plaque them"`)
+	if youAt < 0 || themAt < youAt {
+		t.Fatal("score plaques are out of order")
+	}
+	if strings.Contains(body[youAt:themAt], "❤️") {
+		t.Fatal("heart is on your score")
+	}
+	if !strings.Contains(body[themAt:], "❤️") || !strings.Contains(body[themAt:themAt+400], "Bea") {
+		t.Fatal("heart is not next to the other player's name")
+	}
+	theirAt := strings.Index(body, `class="plays theirs"`)
+	midAt := strings.Index(body, `class="middle"`)
+	yourAt := strings.Index(body, `class="plays yours"`)
+	obligationAt := strings.Index(body, `class="obligation"`)
+	if theirAt < 0 || midAt < theirAt || yourAt < midAt || obligationAt < yourAt {
+		t.Fatal("melds are not split around the deck")
+	}
+	theirs := body[theirAt:midAt]
+	yours := body[yourAt:obligationAt]
+	if !strings.Contains(theirs, `data-kind="run"`) || strings.Contains(theirs, `data-kind="set"`) {
+		t.Fatal("the other player's area should hold the run they started")
+	}
+	if !strings.Contains(yours, `data-kind="set"`) || strings.Contains(yours, `data-kind="run"`) {
+		t.Fatal("your area should hold the set you started")
+	}
+	if strings.Contains(theirs, `data-suit="clubs" data-rank="7"`) || !strings.Contains(yours, `data-suit="clubs" data-rank="7"`) {
+		t.Fatal("a card laid on the other player's run should be a single card in your area")
+	}
+	if strings.Contains(yours, `data-suit="diamonds" data-rank="4"`) || !strings.Contains(theirs, `data-suit="diamonds" data-rank="4"`) {
+		t.Fatal("a card laid on your set should be a single card in their area")
+	}
+	if strings.Count(body, `data-suit="clubs" data-rank="8"`) != 1 || strings.Count(body, `data-suit="diamonds" data-rank="4"`) != 1 {
+		t.Fatal("a layoff was copied with the whole meld")
+	}
+	if strings.Contains(theirs, "❤️") {
+		t.Fatal("heart is on the meld area")
 	}
 	if strings.Contains(body, "9S-SECRET") {
 		t.Fatal("rendered table contains 9S-SECRET")

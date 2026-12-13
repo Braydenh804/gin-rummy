@@ -113,6 +113,49 @@ func TestValidateRejectsABrokenDraw(t *testing.T) {
 	}
 }
 
+func TestZoneKeepsALayoffAsOneCard(t *testing.T) {
+	view := PublicView{
+		You: Seat0,
+		Melds: []Meld{
+			{
+				Kind: MeldSet,
+				Cards: []LaidCard{
+					{Card: Card{Suit: Clubs, Rank: Four}, By: Seat0},
+					{Card: Card{Suit: Hearts, Rank: Four}, By: Seat0},
+					{Card: Card{Suit: Spades, Rank: Four}, By: Seat0},
+					{Card: Card{Suit: Diamonds, Rank: Four}, By: Seat1},
+				},
+			},
+			{
+				Kind: MeldRun,
+				Cards: []LaidCard{
+					{Card: Card{Suit: Clubs, Rank: Seven}, By: Seat0},
+					{Card: Card{Suit: Clubs, Rank: Eight}, By: Seat1},
+					{Card: Card{Suit: Clubs, Rank: Nine}, By: Seat1},
+					{Card: Card{Suit: Clubs, Rank: Ten}, By: Seat1},
+				},
+			},
+		},
+	}
+	if view.Melds[0].Owner() != Seat0 || view.Melds[1].Owner() != Seat1 {
+		t.Fatalf("owners %d %d", view.Melds[0].Owner(), view.Melds[1].Owner())
+	}
+	yours := view.Zone(Seat0)
+	theirs := view.Zone(Seat1)
+	if len(yours.Groups) != 1 || yours.Groups[0].Kind != MeldSet || len(yours.Groups[0].OwnCards()) != 3 {
+		t.Fatalf("your groups %+v", yours.Groups)
+	}
+	if len(yours.Singles) != 1 || yours.Singles[0].Laid.Card.Rank != Seven || yours.Singles[0].Kind != MeldRun {
+		t.Fatalf("your singles %+v", yours.Singles)
+	}
+	if len(theirs.Groups) != 1 || len(theirs.Groups[0].OwnCards()) != 3 || len(theirs.Singles) != 1 {
+		t.Fatalf("their zone %+v", theirs)
+	}
+	if theirs.Singles[0].Laid.Card.Suit != Diamonds || theirs.Groups[0].CardList() != "clubs:7 clubs:8 clubs:9 clubs:10" {
+		t.Fatal("layoff was folded into a second meld")
+	}
+}
+
 func assertKeys(t *testing.T, value any, want []string) {
 	t.Helper()
 	body, err := json.Marshal(value)

@@ -23,7 +23,7 @@
     })();
   </script>
 </head>
-<body{{if and .Act (eq .Phase "draw")}} data-can-draw="yes"{{end}} data-opened="{{if index .Opened $you}}yes{{else}}no{{end}}">
+<body class="at-table"{{if and .Act (eq .Phase "draw")}} data-can-draw="yes"{{end}} data-opened="{{if index .Opened $you}}yes{{else}}no{{end}}">
   <div class="shell">
     <header class="banner">
       <div class="title-block">
@@ -43,16 +43,16 @@
       {{if .Error}}<p class="error" role="alert">{{.Error}}</p>{{end}}
       <section class="scores" aria-label="Scores">
         <article class="plaque you">
-          <h2>You <span class="seat-id">Seat {{$you}}</span></h2>
+          <h2>{{.YouName}} <span class="seat-id">Seat {{$you}}</span></h2>
           <p class="score-line"><span class="score-label">Session</span> <strong class="session-total">{{index .SessionTotals $you}}</strong></p>
           <p class="score-line"><span class="score-label">Lifetime</span> <strong class="lifetime-total">{{index .LifetimeTotals $you}}</strong></p>
-          <p class="opened">{{if index .Opened $you}}You have opened.{{else}}You have not opened.{{end}}</p>
+          <p class="opened">{{if index .Opened $you}}Opened{{else}}Not opened{{end}}</p>
         </article>
         <article class="plaque them">
-          <h2>Them <span class="seat-id">Seat {{$them}}</span></h2>
+          <h2>{{.ThemName}} <span class="heart" aria-hidden="true">❤️</span> <span class="seat-id">Seat {{$them}}</span></h2>
           <p class="score-line"><span class="score-label">Session</span> <strong class="session-total">{{index .SessionTotals $them}}</strong></p>
           <p class="score-line"><span class="score-label">Lifetime</span> <strong class="lifetime-total">{{index .LifetimeTotals $them}}</strong></p>
-          <p class="opened">{{if index .Opened $them}}They have opened.{{else}}They have not opened.{{end}}</p>
+          <p class="opened">{{if index .Opened $them}}Opened{{else}}Not opened{{end}}</p>
         </article>
       </section>
 
@@ -61,6 +61,15 @@
           <h2>Their hand</h2>
           <div class="back-stack" aria-hidden="true"><span></span><span></span><span></span></div>
           <p class="count-line"><strong class="opponent-count">{{.OpponentCount}}</strong> cards</p>
+        </section>
+
+        <section class="plays theirs" aria-label="{{.ThemName}} melds">
+          <h2>{{.ThemName}}</h2>
+          {{$theirZone := .Zone $them}}
+          {{template "playZone" $theirZone}}
+          {{if and (not $theirZone.Groups) (not $theirZone.Singles)}}
+            <p class="empty">{{if .Melds}}Nothing laid yet.{{else}}No melds on the table yet.{{end}}</p>
+          {{end}}
         </section>
 
         <div class="middle">
@@ -95,26 +104,12 @@
           </section>
         </div>
 
-        <section class="melds" aria-label="Melds">
-          <h2>Melds</h2>
-          {{if .Melds}}
-            {{range .Melds}}
-              <article class="meld">
-                <h3>{{if eq .Kind "set"}}Set{{else if eq .Kind "run"}}Run{{end}}</h3>
-                <div class="meld-row">
-                  {{range .Cards}}
-                    <figure class="laid">
-                      <div class="card meld-card{{if or (eq .Card.Suit "hearts") (eq .Card.Suit "diamonds")}} red{{end}}" data-suit="{{.Card.Suit}}" data-rank="{{.Card.Rank}}">
-                        {{template "face" .Card}}
-                      </div>
-                      <figcaption>{{if eq .By $you}}Laid by you{{else}}Laid by them{{end}}</figcaption>
-                    </figure>
-                  {{end}}
-                </div>
-              </article>
-            {{end}}
-          {{else}}
-            <p class="empty">No melds on the table yet.</p>
+        <section class="plays yours" aria-label="{{.YouName}} melds">
+          <h2>{{.YouName}}</h2>
+          {{$yourZone := .Zone $you}}
+          {{template "playZone" $yourZone}}
+          {{if and (not $yourZone.Groups) (not $yourZone.Singles)}}
+            <p class="empty">{{if .Melds}}Nothing laid yet.{{else}}No melds on the table yet.{{end}}</p>
           {{end}}
         </section>
 
@@ -175,6 +170,31 @@
   <script src="table.js"></script>
 </body>
 </html>
+
+{{define "playZone"}}
+{{range .Groups}}
+<article class="meld" data-kind="{{.Kind}}" data-cards="{{.CardList}}">
+  <h3>{{if eq .Kind "set"}}Set{{else if eq .Kind "run"}}Run{{end}}</h3>
+  <div class="meld-row">
+    {{range .OwnCards}}
+      <figure class="laid">
+        <div class="card meld-card{{if or (eq .Card.Suit "hearts") (eq .Card.Suit "diamonds")}} red{{end}}" data-suit="{{.Card.Suit}}" data-rank="{{.Card.Rank}}">
+          {{template "face" .Card}}
+        </div>
+      </figure>
+    {{end}}
+  </div>
+</article>
+{{end}}
+{{range .Singles}}
+<figure class="laid single">
+  <div class="card laid-single{{if or (eq .Laid.Card.Suit "hearts") (eq .Laid.Card.Suit "diamonds")}} red{{end}}" data-suit="{{.Laid.Card.Suit}}" data-rank="{{.Laid.Card.Rank}}">
+    {{template "face" .Laid.Card}}
+  </div>
+  <figcaption>Added to {{if eq .Kind "set"}}a set{{else}}a run{{end}}</figcaption>
+</figure>
+{{end}}
+{{end}}
 
 {{define "face"}}
 <span class="rank">{{.Rank}}</span>

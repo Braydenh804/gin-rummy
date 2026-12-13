@@ -833,11 +833,27 @@
     var melds = [];
     for (i = 0; i < meldEls.length; i++) {
       var title = meldEls[i].querySelector("h3");
-      var kind = title && title.textContent.indexOf("Set") !== -1 ? "set" : "run";
-      var faces = meldEls[i].querySelectorAll(".meld-card");
+      var kindAttr = meldEls[i].getAttribute("data-kind");
+      var kind = kindAttr === "set" || kindAttr === "run" ? kindAttr : "run";
+      if (kindAttr !== "set" && kindAttr !== "run" && title && title.textContent.indexOf("Set") !== -1) {
+        kind = "set";
+      }
       var cards = [];
-      for (var c = 0; c < faces.length; c++) {
-        cards.push(readCard(faces[c]));
+      var raw = meldEls[i].getAttribute("data-cards") || "";
+      var tokens = raw.split(" ");
+      var c;
+      for (c = 0; c < tokens.length; c++) {
+        if (!tokens[c]) {
+          continue;
+        }
+        var parts = tokens[c].split(":");
+        cards.push({ suit: parts[0], rank: parts[1] });
+      }
+      if (!cards.length) {
+        var faces = meldEls[i].querySelectorAll(".meld-card");
+        for (c = 0; c < faces.length; c++) {
+          cards.push(readCard(faces[c]));
+        }
       }
       melds.push({ kind: kind, cards: cards });
     }
