@@ -624,6 +624,10 @@ button.card.yours.dragging {
   .hand-row .suit-break {
     margin-left: 0.55rem;
   }
+
+  .score-pair {
+    grid-template-columns: 1fr;
+  }
 }
 
 .actions,
@@ -649,6 +653,21 @@ button.card.yours.dragging {
   cursor: pointer;
 }
 
+.nav-links {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.nav-links a {
+  background: var(--gold);
+  color: var(--ink);
+  text-decoration: none;
+  border-radius: 999px;
+  padding: 0.5rem 0.95rem;
+}
+
 .panel {
   background: var(--plaque);
   color: var(--ink);
@@ -658,6 +677,69 @@ button.card.yours.dragging {
   gap: 0.7rem;
   max-width: 32rem;
   box-shadow: 0 10px 24px rgba(36, 18, 8, 0.28);
+}
+
+.panel.wide {
+  max-width: 42rem;
+}
+
+.panel form.stack {
+  display: grid;
+  gap: 0.7rem;
+}
+
+label.confirm {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+label.confirm input {
+  width: 1.1rem;
+  height: 1.1rem;
+}
+
+.score-pair {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.5rem;
+}
+
+fieldset {
+  border: 1px solid #e4d3bc;
+  border-radius: 0.7rem;
+  margin: 0;
+  padding: 0.7rem;
+  display: grid;
+  gap: 0.45rem;
+}
+
+legend {
+  font-weight: 700;
+  padding: 0 0.3rem;
+}
+
+.hand-record {
+  display: grid;
+  gap: 0.25rem;
+}
+
+.hand-record + .hand-record {
+  border-top: 1px solid #e4d3bc;
+  padding-top: 0.75rem;
+}
+
+.hand-record h3 {
+  font-size: 1.05rem;
+}
+
+body.desk .score-line {
+  font-size: 1.05rem;
+}
+
+body.desk .score-line strong {
+  font-size: 1.15rem;
+  font-variant-numeric: tabular-nums;
 }
 
 .panel h2 {

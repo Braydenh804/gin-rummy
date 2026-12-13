@@ -21,16 +21,18 @@ import (
 
 // Server is the game process: login, the table, and the moves.
 type Server struct {
-	db    *sql.DB
-	web   string
-	mux   *http.ServeMux
-	mu    chan struct{}
-	hub   *hub
-	table *template.Template
-	login *template.Template
-	setup *template.Template
-	lobby *template.Template
-	wait  *template.Template
+	db      *sql.DB
+	web     string
+	mux     *http.ServeMux
+	mu      chan struct{}
+	hub     *hub
+	table   *template.Template
+	login   *template.Template
+	setup   *template.Template
+	lobby   *template.Template
+	wait    *template.Template
+	admin   *template.Template
+	history *template.Template
 }
 
 type tablePage struct {
@@ -87,6 +89,12 @@ func New(db *sql.DB, webRoot string) (*Server, error) {
 	if s.wait, err = template.ParseFiles(filepath.Join(webRoot, "waiting.html")); err != nil {
 		return nil, err
 	}
+	if s.admin, err = template.ParseFiles(filepath.Join(webRoot, "admin.html")); err != nil {
+		return nil, err
+	}
+	if s.history, err = template.ParseFiles(filepath.Join(webRoot, "history.html")); err != nil {
+		return nil, err
+	}
 	s.hub = newHub()
 	s.routes()
 	return s, nil
@@ -108,6 +116,11 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("POST /logout", s.logout)
 	s.mux.HandleFunc("POST /deal", s.deal)
 	s.mux.HandleFunc("POST /sit/end", s.endSitting)
+	s.mux.HandleFunc("GET /admin", s.showAdmin)
+	s.mux.HandleFunc("POST /admin/usernames", s.renamePlayers)
+	s.mux.HandleFunc("POST /admin/reset", s.resetHand)
+	s.mux.HandleFunc("POST /admin/last-hand", s.saveLastHand)
+	s.mux.HandleFunc("GET /history", s.showHistory)
 	s.mux.HandleFunc("POST /draw", s.draw)
 	s.mux.HandleFunc("POST /lay", s.lay)
 	s.mux.HandleFunc("POST /discard", s.discard)

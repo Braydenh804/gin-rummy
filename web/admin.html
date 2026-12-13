@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Admin</title>
+  <link rel="stylesheet" href="table.css">
+</head>
+<body class="desk">
+  <div class="shell">
+    <header class="banner">
+      <div class="title-block">
+        <p class="suits" aria-hidden="true"><span class="red">♥</span> <span>♣</span> <span class="red">♦</span> <span>♠</span></p>
+        <h1>Admin</h1>
+        <p class="tagline">Signed in as {{.YouName}}.</p>
+      </div>
+      <nav class="nav-links" aria-label="Pages">
+        <a href="/">Table</a>
+        <a href="/history">History</a>
+        <form method="POST" action="/logout" class="logout"><button type="submit">Log out</button></form>
+      </nav>
+    </header>
+
+    {{if or .Note .Error}}
+    <section class="panel" aria-label="Notice">
+      {{if .Note}}<p class="note">{{.Note}}</p>{{end}}
+      {{if .Error}}<p class="error" role="alert">{{.Error}}</p>{{end}}
+    </section>
+    {{end}}
+
+    <section class="panel" aria-label="Usernames">
+      <h2>Usernames</h2>
+      <form method="POST" action="/admin/usernames" class="stack">
+        {{range .Players}}
+        <label>{{.Username}}
+          <input name="name-{{.ID}}" value="{{.Username}}" maxlength="32" required autocomplete="username">
+        </label>
+        {{end}}
+        <button type="submit">Save usernames</button>
+      </form>
+    </section>
+
+    <section class="panel" aria-label="Hand on the table">
+      <h2>Hand on the table</h2>
+      {{if .Live}}
+        <p>Throwing this hand away does not score it. This sitting stays open, and the next deal continues it.</p>
+        <form method="POST" action="/admin/reset" class="stack">
+          <label class="confirm"><input type="checkbox" name="confirm" value="yes" required> Throw this hand away</label>
+          <button type="submit">Reset the hand</button>
+        </form>
+      {{else}}
+        <p class="note">No hand is on the table.</p>
+      {{end}}
+    </section>
+
+    {{if .Last}}
+    <section class="panel" aria-label="Last finished hand">
+      <h2>Last finished hand</h2>
+      <p>{{if .Last.Stalemate}}Stalemate.{{else}}{{.Last.WentOutName}} went out.{{end}} Dealt by {{.Last.DealerName}}. Finished {{.Last.Finished}}.</p>
+      <p class="note">The hand score is laid points minus deadwood. Saving it updates history and the totals.</p>
+      <form method="POST" action="/admin/last-hand" class="stack">
+        <input type="hidden" name="hand" value="{{.Last.ID}}">
+        {{range .Last.Scores}}
+        <fieldset>
+          <legend>{{.Username}}</legend>
+          <p class="score-line"><span class="score-label">Hand score</span> <strong>{{.Net}}</strong></p>
+          <div class="score-pair">
+            <label>Laid points <input name="laid-{{.PlayerID}}" type="number" min="0" step="1" required value="{{.Laid}}"></label>
+            <label>Deadwood <input name="dead-{{.PlayerID}}" type="number" min="0" step="1" required value="{{.Deadwood}}"></label>
+          </div>
+        </fieldset>
+        {{end}}
+        <button type="submit">Save scores</button>
+      </form>
+    </section>
+    {{end}}
+  </div>
+</body>
+</html>

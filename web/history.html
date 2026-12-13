@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>History</title>
+  <link rel="stylesheet" href="table.css">
+</head>
+<body class="desk">
+  <div class="shell">
+    <header class="banner">
+      <div class="title-block">
+        <p class="suits" aria-hidden="true"><span class="red">♥</span> <span>♣</span> <span class="red">♦</span> <span>♠</span></p>
+        <h1>History</h1>
+        <p class="tagline">Signed in as {{.YouName}}.</p>
+      </div>
+      <nav class="nav-links" aria-label="Pages">
+        <a href="/">Table</a>
+        <a href="/admin">Admin</a>
+        <form method="POST" action="/logout" class="logout"><button type="submit">Log out</button></form>
+      </nav>
+    </header>
+
+    <section class="panel" aria-label="Lifetime">
+      <h2>Lifetime</h2>
+      {{range .Lifetimes}}
+      <p class="score-line"><span class="score-label">{{.Username}}</span> <strong class="lifetime-total">{{.Total}}</strong></p>
+      {{end}}
+    </section>
+
+    {{if .Sittings}}
+      {{range .Sittings}}
+      <section class="panel wide" aria-label="Sitting started {{.Started}}">
+        <h2>Started {{.Started}}</h2>
+        {{if .Open}}
+          <p class="note">This sitting is still open.</p>
+        {{else}}
+          <p class="note">Ended {{.Ended}}.</p>
+        {{end}}
+        <p class="score-line"><span class="score-label">{{.Seat0Name}}</span> <strong class="session-total">{{.Seat0Total}}</strong></p>
+        <p class="score-line"><span class="score-label">{{.Seat1Name}}</span> <strong class="session-total">{{.Seat1Total}}</strong></p>
+        {{range .Hands}}
+        <article class="hand-record">
+          <h3>{{.Finished}}</h3>
+          <p>{{if .Stalemate}}Stalemate.{{else}}{{.WentOutName}} went out.{{end}} Dealt by {{.DealerName}}.</p>
+          {{range .Scores}}
+          <p class="score-line"><span class="score-label">{{.Username}}</span> laid {{.Laid}}, deadwood {{.Deadwood}}, score <strong>{{.Net}}</strong></p>
+          {{end}}
+        </article>
+        {{end}}
+      </section>
+      {{end}}
+    {{else}}
+      <section class="panel">
+        <p class="note">No finished hands yet.</p>
+      </section>
+    {{end}}
+  </div>
+  <script src="refresh.js"></script>
+</body>
+</html>

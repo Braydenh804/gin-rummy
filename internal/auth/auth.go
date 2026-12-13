@@ -6,6 +6,8 @@ package auth
 import (
 	"database/sql"
 	"errors"
+	"fmt"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -112,4 +114,60 @@ func Authenticate(db *sql.DB, username, password string) (Player, error) {
 		return Player{}, errAuthFailed
 	}
 	return player, nil
+}
+
+// RenamePlayers sets each account's username. Passwords stay as they are.
+// Names are trimmed. An empty name, a name longer than 32 bytes, and a duplicate are refused.
+func RenamePlayers(db *sql.DB, names map[int64]string) error {
+	if len(names) == 0 {
+		return errUsernameEmpty
+	}
+	cleaned := make(map[int64]string, len(names))
+	used := make(map[string]struct{}, len(names))
+	for id, name := range names {
+		name = strings.TrimSpace(name)
+		if name == "" {
+			return errUsernameEmpty
+		}
+		if len(name) > 32 {
+			return errUsernameLong
+		}
+		if _, ok := used[name]; ok {
+			return errUsernameTaken
+		}
+		used[name] = struct{}{}
+		cleaned[id] = name
+	}
+
+	tx, err := db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+
+	for id := range cleaned {
+		var n int
+		if err := tx.QueryRow(`SELECT COUNT(*) FROM players WHERE id = ?`, id).Scan(&n); err != nil {
+			return err
+		}
+		if n != 1 {
+			return fmt.Errorf("player")
+		}
+		// A temporary name lets two accounts trade usernames in one transaction.
+		if _, err := tx.Exec(
+			`UPDATE players SET username = ? WHERE id = ?`,
+			"\x00"+strconv.FormatInt(id, 10), id,
+		); err != nil {
+			return err
+		}
+	}
+	for id, name := range cleaned {
+		if _, err := tx.Exec(`UPDATE players SET username = ? WHERE id = ?`, name, id); err != nil {
+			if strings.Contains(err.Error(), "UNIQUE constraint failed") {
+				return errUsernameTaken
+			}
+			return err
+		}
+	}
+	return tx.Commit()
 }
