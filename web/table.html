@@ -7,6 +7,21 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>House Rummy</title>
   <link rel="stylesheet" href="table.css">
+  <script>
+    (function () {
+      try {
+        var y = sessionStorage.getItem("table-scroll");
+        if (!y) {
+          return;
+        }
+        sessionStorage.removeItem("table-scroll");
+        var top = Number(y);
+        document.addEventListener("DOMContentLoaded", function () {
+          window.scrollTo(0, top);
+        });
+      } catch (err) {}
+    })();
+  </script>
 </head>
 <body{{if and .Act (eq .Phase "draw")}} data-can-draw="yes"{{end}} data-opened="{{if index .Opened $you}}yes{{else}}no{{end}}">
   <div class="shell">
@@ -124,8 +139,9 @@
             <form method="POST" action="/arrange"><input type="hidden" name="mode" value="runs-low"><button type="submit">Ranks, low to high</button></form>
             <form method="POST" action="/arrange"><input type="hidden" name="mode" value="suits-high"><button type="submit">Suits, high to low</button></form>
             <form method="POST" action="/arrange"><input type="hidden" name="mode" value="suits-low"><button type="submit">Suits, low to high</button></form>
+            <button type="button" class="ace-side" aria-pressed="false">Aces low</button>
           </div>
-          <p class="hint">Tap to choose cards. Drag a card to move it.</p>
+          <p class="hint">Tap to choose cards. Drag a card to move it, or use the arrow keys.</p>
           {{$breaks := .SuitBreaks}}
           <div class="hand-row">
             {{range $i, $card := .YourHand}}
@@ -154,6 +170,7 @@
       {{end}}
     </main>
   </div>
+  <iframe class="arrange-frame" name="arrange-frame" title="Hand order" tabindex="-1"></iframe>
   <script src="refresh.js"></script>
   <script src="table.js"></script>
 </body>

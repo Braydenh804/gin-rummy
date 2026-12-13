@@ -7,7 +7,7 @@ func TestSortRunsPutsTheMatchingEightBesideTheNine(t *testing.T) {
 		C(Spades, Eight),
 		C(Hearts, Eight),
 		C(Hearts, Nine),
-	}, false)
+	}, false, false)
 	want := []Card{
 		C(Spades, Eight),
 		C(Hearts, Eight),
@@ -23,13 +23,13 @@ func TestSortRunsPrefersHeartsWhenBothPairsMatch(t *testing.T) {
 		C(Hearts, Nine),
 		C(Diamonds, Nine),
 	}
-	assertCards(t, SortRuns(cards, false), []Card{
+	assertCards(t, SortRuns(cards, false, false), []Card{
 		C(Diamonds, Eight),
 		C(Hearts, Eight),
 		C(Hearts, Nine),
 		C(Diamonds, Nine),
 	})
-	assertCards(t, SortRuns(cards, true), []Card{
+	assertCards(t, SortRuns(cards, true, false), []Card{
 		C(Diamonds, Nine),
 		C(Hearts, Nine),
 		C(Hearts, Eight),
@@ -43,7 +43,7 @@ func TestSortRunsSkipsANonConsecutiveRank(t *testing.T) {
 		C(Hearts, Eight),
 		C(Spades, Ten),
 		C(Diamonds, Ten),
-	}, false)
+	}, false, false)
 	want := []Card{
 		C(Hearts, Eight),
 		C(Clubs, Eight),
@@ -60,7 +60,7 @@ func TestSortRunsFallsBackWhenOneCardIsClaimedByBothEdges(t *testing.T) {
 		C(Diamonds, Eight),
 		C(Hearts, Nine),
 		C(Diamonds, Nine),
-	}, false)
+	}, false, false)
 	want := []Card{
 		C(Hearts, Seven),
 		C(Hearts, Eight),
@@ -79,19 +79,62 @@ func TestSortSuitsKeepsFourBlocks(t *testing.T) {
 		C(Hearts, Ace),
 		C(Diamonds, Ten),
 	}
-	assertCards(t, SortSuits(cards, true), []Card{
+	assertCards(t, SortSuits(cards, true, false), []Card{
 		C(Hearts, Nine),
 		C(Hearts, Ace),
 		C(Diamonds, Ten),
 		C(Spades, King),
 		C(Clubs, Ace),
 	})
-	assertCards(t, SortSuits(cards, false), []Card{
+	assertCards(t, SortSuits(cards, false, false), []Card{
 		C(Hearts, Ace),
 		C(Hearts, Nine),
 		C(Diamonds, Ten),
 		C(Spades, King),
 		C(Clubs, Ace),
+	})
+}
+
+func TestSortPutsAcesOnTheChosenSide(t *testing.T) {
+	cards := []Card{
+		C(Hearts, Ace),
+		C(Hearts, Two),
+		C(Spades, Two),
+		C(Hearts, King),
+		C(Spades, King),
+		C(Spades, Ace),
+	}
+	assertCards(t, SortRuns(cards, false, false), []Card{
+		C(Spades, Ace),
+		C(Hearts, Ace),
+		C(Hearts, Two),
+		C(Spades, Two),
+		C(Hearts, King),
+		C(Spades, King),
+	})
+	assertCards(t, SortRuns(cards, false, true), []Card{
+		C(Hearts, Two),
+		C(Spades, Two),
+		C(Spades, King),
+		C(Hearts, King),
+		C(Hearts, Ace),
+		C(Spades, Ace),
+	})
+	assertCards(t, SortSuits(cards, false, false), []Card{
+		C(Hearts, Ace),
+		C(Hearts, Two),
+		C(Hearts, King),
+		C(Spades, Ace),
+		C(Spades, Two),
+		C(Spades, King),
+	})
+	assertCards(t, SortSuits(cards, false, true), []Card{
+		C(Hearts, Two),
+		C(Hearts, King),
+		C(Hearts, Ace),
+		C(Spades, Two),
+		C(Spades, King),
+		C(Spades, Ace),
 	})
 }
 

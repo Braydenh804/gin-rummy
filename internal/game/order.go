@@ -35,13 +35,14 @@ type handGroup struct {
 	hasRight bool
 }
 
-// SortRuns orders cards by rank, ace low through king high.
-// highToLow puts the king group first. Cards of one rank stay together.
-// When two neighboring groups are consecutive ranks, one shared suit is
-// pinned to that boundary. Hearts wins, then diamonds, spades, and clubs.
-// A suit already pinned to the other edge of its group is skipped.
-func SortRuns(cards []Card, highToLow bool) []Card {
-	groups := groupByRank(cards)
+// SortRuns orders cards by rank. Ace is low, beside the two, unless
+// aceHigh places it beside the king. highToLow puts the higher rank first.
+// Cards of one rank stay together. When two neighboring groups are
+// consecutive ranks, one shared suit is pinned to that boundary.
+// Hearts wins, then diamonds, spades, and clubs. A suit already pinned
+// to the other edge of its group is skipped.
+func SortRuns(cards []Card, highToLow, aceHigh bool) []Card {
+	groups := groupByRank(cards, aceHigh)
 	sort.Slice(groups, func(i, j int) bool {
 		if highToLow {
 			return groups[i].rank > groups[j].rank
@@ -57,16 +58,17 @@ func SortRuns(cards []Card, highToLow bool) []Card {
 }
 
 // SortSuits orders cards in suit blocks: hearts, diamonds, spades, clubs.
-// Empty suits are omitted. highToLow sorts each block from king down to ace.
+// Empty suits are omitted. highToLow sorts each block from the high end
+// down. aceHigh puts each ace after the king; otherwise the ace is low.
 // The suit order stays the same in both directions.
-func SortSuits(cards []Card, highToLow bool) []Card {
+func SortSuits(cards []Card, highToLow, aceHigh bool) []Card {
 	blocks := make(map[Suit][]Card, 4)
 	for _, card := range cards {
 		blocks[card.Suit] = append(blocks[card.Suit], card)
 	}
 	out := make([]Card, 0, len(cards))
 	for _, suit := range displaySuits() {
-		out = append(out, rankOrder(blocks[suit], highToLow)...)
+		out = append(out, rankOrder(blocks[suit], highToLow, aceHigh)...)
 		delete(blocks, suit)
 	}
 	if len(out) == len(cards) {
@@ -76,7 +78,7 @@ func SortSuits(cards []Card, highToLow bool) []Card {
 	for _, group := range blocks {
 		rest = append(rest, group...)
 	}
-	out = append(out, rankOrder(rest, highToLow)...)
+	out = append(out, rankOrder(rest, highToLow, aceHigh)...)
 	return out
 }
 
@@ -121,14 +123,11 @@ func (v PublicView) SuitBreaks() []bool {
 	return breaks
 }
 
-func groupByRank(cards []Card) []handGroup {
+func groupByRank(cards []Card, aceHigh bool) []handGroup {
 	indexOf := make(map[int]int, len(cards))
 	groups := make([]handGroup, 0, len(cards))
 	for _, card := range cards {
-		rank, ok := card.Rank.Index()
-		if !ok {
-			rank = -1
-		}
+		rank := displayRank(card.Rank, aceHigh)
 		i, seen := indexOf[rank]
 		if !seen {
 			i = len(groups)
@@ -197,23 +196,30 @@ func orderGroup(group handGroup) []Card {
 	return out
 }
 
-func rankOrder(cards []Card, highToLow bool) []Card {
+func rankOrder(cards []Card, highToLow, aceHigh bool) []Card {
 	out := append([]Card(nil), cards...)
 	sort.Slice(out, func(i, j int) bool {
-		a, aok := out[i].Rank.Index()
-		b, bok := out[j].Rank.Index()
-		if !aok {
-			a = -1
-		}
-		if !bok {
-			b = -1
-		}
+		a := displayRank(out[i].Rank, aceHigh)
+		b := displayRank(out[j].Rank, aceHigh)
 		if highToLow {
 			return a > b
 		}
 		return a < b
 	})
 	return out
+}
+
+// displayRank is the sort position of a rank. Ace is 0 unless aceHigh
+// moves it to 13, one step above the king.
+func displayRank(rank Rank, aceHigh bool) int {
+	idx, ok := rank.Index()
+	if !ok {
+		return -1
+	}
+	if aceHigh && rank == Ace {
+		return 13
+	}
+	return idx
 }
 
 func suitsIn(cards []Card) map[Suit]bool {

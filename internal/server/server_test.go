@@ -290,7 +290,7 @@ func TestArrangeOrdersHandWithoutBroadcast(t *testing.T) {
 	}
 	res.Body.Close()
 	_, sorted := loadSnap(t, db)
-	if !cardsEqual(sorted.Hands[seat], game.SortRuns(reversed, false)) {
+	if !cardsEqual(sorted.Hands[seat], game.SortRuns(reversed, false, false)) {
 		t.Fatalf("runs sort %v", sorted.Hands[seat])
 	}
 	if sorted.Turn != turn || sorted.Phase != phase || !cardsEqual(sorted.Hands[seat.Other()], otherHand) || !cardsEqual(sorted.Stock, stock) {
@@ -300,6 +300,28 @@ func TestArrangeOrdersHandWithoutBroadcast(t *testing.T) {
 	assertHidden(t, sortedPage, otherHand)
 	assertHidden(t, sortedPage, stock)
 	assertHandOrder(t, sortedPage, sorted.Hands[seat])
+
+	frameReq, err := http.NewRequest(http.MethodPost, ts.URL+"/arrange", strings.NewReader(url.Values{
+		"mode": {"runs-high"},
+	}.Encode()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	frameReq.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	frameReq.Header.Set("Sec-Fetch-Dest", "iframe")
+	frameReq.AddCookie(cookies[seat])
+	res, err = client.Do(frameReq)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.StatusCode != http.StatusNoContent {
+		t.Fatalf("iframe arrange status %d %s", res.StatusCode, readBody(t, res))
+	}
+	res.Body.Close()
+	_, framed := loadSnap(t, db)
+	if !cardsEqual(framed.Hands[seat], game.SortRuns(reversed, true, false)) {
+		t.Fatal("iframe arrange did not save the order")
+	}
 }
 
 func newTestServer(t *testing.T) (*httptest.Server, *sql.DB) {

@@ -439,19 +439,25 @@ func (s *Server) arrange(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	log.Printf("arrange sitting=%d seat=%d", sitting.ID, seat)
+	// A drag posts into a hidden frame so the table does not jump to the top.
+	if r.Header.Get("Sec-Fetch-Dest") == "iframe" {
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
 	http.Redirect(w, r, "/", http.StatusSeeOther)
 }
 
 func arrangedHand(hand []game.Card, r *http.Request) ([]game.Card, error) {
+	aceHigh := r.PostForm.Get("aces") == "high"
 	switch r.PostForm.Get("mode") {
 	case "runs-high":
-		return game.SortRuns(hand, true), nil
+		return game.SortRuns(hand, true, aceHigh), nil
 	case "runs-low":
-		return game.SortRuns(hand, false), nil
+		return game.SortRuns(hand, false, aceHigh), nil
 	case "suits-high":
-		return game.SortSuits(hand, true), nil
+		return game.SortSuits(hand, true, aceHigh), nil
 	case "suits-low":
-		return game.SortSuits(hand, false), nil
+		return game.SortSuits(hand, false, aceHigh), nil
 	default:
 		return parseCards(r.PostForm["card"])
 	}

@@ -27,6 +27,14 @@
     if (!target || typeof target.closest !== "function") {
       return;
     }
+    var aceSide = target.closest("button.ace-side");
+    if (aceSide) {
+      try {
+        sessionStorage.setItem("ace-side", acesHigh() ? "low" : "high");
+      } catch (err) {}
+      paintAceSide();
+      return;
+    }
     var stock = target.closest("button.stock-back");
     if (stock) {
       if (!canDraw()) {
@@ -119,12 +127,69 @@
     event.preventDefault();
     var before = cardBefore(drag.row, drag.button, event.clientX, event.clientY);
     if (before !== drag.button) {
-      drag.row.insertBefore(drag.button, before);
+      keepPlace(function () {
+        drag.row.insertBefore(drag.button, before);
+      });
     }
   }, { passive: false });
 
   document.addEventListener("pointerup", endDrag);
   document.addEventListener("pointercancel", endDrag);
+
+  document.addEventListener("keydown", function (event) {
+    if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") {
+      return;
+    }
+    var target = event.target;
+    if (target && target.closest && target.closest("input, textarea, select")) {
+      return;
+    }
+    var row = document.querySelector(".hand-row");
+    if (!row) {
+      return;
+    }
+    var items = [].slice.call(row.querySelectorAll("button.card.yours"));
+    var selected = [];
+    var i;
+    for (i = 0; i < items.length; i++) {
+      selected.push(items[i].classList.contains("selected"));
+    }
+    if (selected.indexOf(true) < 0) {
+      return;
+    }
+    event.preventDefault();
+    var beforeOrder = orderOf(row);
+    if (event.key === "ArrowRight") {
+      for (i = items.length - 2; i >= 0; i--) {
+        if (selected[i] && !selected[i + 1]) {
+          keepPlace(function () {
+            row.insertBefore(items[i + 1], items[i]);
+          });
+          var right = items[i];
+          items[i] = items[i + 1];
+          items[i + 1] = right;
+          selected[i] = false;
+          selected[i + 1] = true;
+        }
+      }
+    } else {
+      for (i = 1; i < items.length; i++) {
+        if (selected[i] && !selected[i - 1]) {
+          keepPlace(function () {
+            row.insertBefore(items[i], items[i - 1]);
+          });
+          var left = items[i];
+          items[i] = items[i - 1];
+          items[i - 1] = left;
+          selected[i] = false;
+          selected[i - 1] = true;
+        }
+      }
+    }
+    if (orderOf(row) !== beforeOrder) {
+      submitOrder(row);
+    }
+  });
 
   function endDrag(event) {
     if (!drag || event.pointerId !== drag.pointerId) {
@@ -168,10 +233,34 @@
     return keys.join(",");
   }
 
+  function keepPlace(move) {
+    var x = window.scrollX;
+    var y = window.scrollY;
+    move();
+    window.scrollTo(x, y);
+  }
+
+  function refreshBreaks(row) {
+    var cards = row.querySelectorAll("button.card.yours");
+    var blocks = 1;
+    var i;
+    for (i = 1; i < cards.length; i++) {
+      if (cards[i].getAttribute("data-suit") !== cards[i - 1].getAttribute("data-suit")) {
+        blocks++;
+      }
+    }
+    for (i = 0; i < cards.length; i++) {
+      var gap = i > 0 && blocks <= 4 && cards[i].getAttribute("data-suit") !== cards[i - 1].getAttribute("data-suit");
+      cards[i].classList.toggle("suit-break", gap);
+    }
+  }
+
   function submitOrder(row) {
+    refreshBreaks(row);
     var form = document.createElement("form");
     form.method = "POST";
     form.action = "/arrange";
+    form.target = "arrange-frame";
     var cards = row.querySelectorAll("button.card.yours");
     for (var c = 0; c < cards.length; c++) {
       var input = document.createElement("input");
@@ -186,6 +275,18 @@
 
   document.addEventListener("submit", function (event) {
     var form = event.target;
+    if (form && form.getAttribute("action") === "/arrange") {
+      try {
+        sessionStorage.setItem("table-scroll", String(window.scrollY));
+      } catch (err) {}
+      if (form.querySelector('input[name="mode"]') && !form.querySelector('input[name="aces"]')) {
+        var aces = document.createElement("input");
+        aces.type = "hidden";
+        aces.name = "aces";
+        aces.value = acesHigh() ? "high" : "low";
+        form.appendChild(aces);
+      }
+    }
     if (!form || !form.classList || !form.classList.contains("needs-cards")) {
       return;
     }
@@ -218,6 +319,24 @@
 
   function canDraw() {
     return document.body.getAttribute("data-can-draw") === "yes";
+  }
+
+  function acesHigh() {
+    try {
+      return sessionStorage.getItem("ace-side") === "high";
+    } catch (err) {
+      return false;
+    }
+  }
+
+  function paintAceSide() {
+    var button = document.querySelector("button.ace-side");
+    if (!button) {
+      return;
+    }
+    var high = acesHigh();
+    button.setAttribute("aria-pressed", high ? "true" : "false");
+    button.textContent = high ? "Aces high" : "Aces low";
   }
 
   function arm(button) {
@@ -736,5 +855,6 @@
     }
   }
 
+  paintAceSide();
   markPlayable();
 })();
