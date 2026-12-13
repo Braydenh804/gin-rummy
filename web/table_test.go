@@ -19,6 +19,7 @@ type shellPage struct {
 	Error    string
 	YouName  string
 	ThemName string
+	Admin    bool
 }
 
 // go test runs with the working directory set to this package, web/.

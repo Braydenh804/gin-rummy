@@ -329,8 +329,8 @@ func TestAdminAndHistory(t *testing.T) {
 	client := &http.Client{CheckRedirect: func(req *http.Request, via []*http.Request) error {
 		return http.ErrUseLastResponse
 	}}
-	ada := signup(t, client, ts.URL, "ada", "password1")
-	bea := signup(t, client, ts.URL, "bea", "password2")
+	ada := signup(t, client, ts.URL, "Brayden", "password1")
+	bea := signup(t, client, ts.URL, "Natalie", "password2")
 
 	for _, path := range []string{"/admin", "/history"} {
 		res := getStatus(t, client, ts.URL+path, nil)
@@ -350,9 +350,22 @@ func TestAdminAndHistory(t *testing.T) {
 	assertHidden(t, adminPage, snap.Hands[game.Seat0])
 	assertHidden(t, adminPage, snap.Hands[game.Seat1])
 	assertHidden(t, adminPage, snap.Stock)
+	denied := getStatus(t, client, ts.URL+"/admin", bea)
+	deniedBody := readBody(t, denied)
+	if denied.StatusCode != http.StatusForbidden || strings.Contains(deniedBody, "Throw this hand away") {
+		t.Fatalf("natalie admin %d %s", denied.StatusCode, deniedBody)
+	}
+	natalieTable := get(t, client, ts.URL+"/", bea)
+	if !strings.Contains(natalieTable, `href="/history"`) || strings.Contains(natalieTable, `href="/admin"`) {
+		t.Fatal("natalie table showed admin or hid history")
+	}
+	braydenTable := get(t, client, ts.URL+"/", ada)
+	if !strings.Contains(braydenTable, `href="/history"`) || !strings.Contains(braydenTable, `href="/admin"`) {
+		t.Fatal("brayden table hid admin or history")
+	}
 	historyPage := get(t, client, ts.URL+"/history", bea)
-	if !strings.Contains(historyPage, "No finished hands yet.") {
-		t.Fatal("history showed a hand before one was finished")
+	if !strings.Contains(historyPage, "No finished hands yet.") || strings.Contains(historyPage, `href="/admin"`) {
+		t.Fatal("history showed a hand before one was finished, or showed admin")
 	}
 	assertHidden(t, historyPage, snap.Hands[game.Seat0])
 	assertHidden(t, historyPage, snap.Stock)
@@ -388,8 +401,8 @@ func TestAdminAndHistory(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if netFor(t, db, "ada") != 10 || netFor(t, db, "bea") != -5 {
-		t.Fatalf("nets ada %d bea %d", netFor(t, db, "ada"), netFor(t, db, "bea"))
+	if netFor(t, db, "Brayden") != 10 || netFor(t, db, "Natalie") != -5 {
+		t.Fatalf("nets brayden %d natalie %d", netFor(t, db, "Brayden"), netFor(t, db, "Natalie"))
 	}
 
 	res = post(t, client, ts.URL+"/admin/reset", ada, url.Values{"confirm": {"yes"}})
@@ -413,6 +426,14 @@ func TestAdminAndHistory(t *testing.T) {
 		res.Body.Close()
 	}
 	_, discarded := loadSnap(t, db)
+	res = post(t, client, ts.URL+"/admin/reset", bea, url.Values{"confirm": {"yes"}})
+	if res.StatusCode != http.StatusForbidden {
+		t.Fatalf("natalie reset %d", res.StatusCode)
+	}
+	res.Body.Close()
+	if _, _, live, err := store.LoadLive(db); err != nil || !live {
+		t.Fatal("natalie reset cleared the hand")
+	}
 	res = post(t, client, ts.URL+"/admin/reset", ada, url.Values{"confirm": {"yes"}})
 	if res.StatusCode != http.StatusSeeOther || res.Header.Get("Location") != "/admin?note=reset" {
 		t.Fatalf("reset %d %s", res.StatusCode, res.Header.Get("Location"))
@@ -424,7 +445,7 @@ func TestAdminAndHistory(t *testing.T) {
 	if _, ok, err := store.OpenSitting(db); err != nil || !ok {
 		t.Fatal("reset ended the sitting")
 	}
-	if netFor(t, db, "ada") != 10 || netFor(t, db, "bea") != -5 {
+	if netFor(t, db, "Brayden") != 10 || netFor(t, db, "Natalie") != -5 {
 		t.Fatal("reset changed the recorded nets")
 	}
 	if hands := handCount(t, db); hands != 1 {
@@ -433,6 +454,10 @@ func TestAdminAndHistory(t *testing.T) {
 	lobby := get(t, client, ts.URL+"/", ada)
 	if strings.Contains(lobby, "It is your turn.") || !strings.Contains(lobby, `href="/admin"`) || !strings.Contains(lobby, `href="/history"`) {
 		t.Fatal("reset did not return to the lobby")
+	}
+	natalieLobby := get(t, client, ts.URL+"/", bea)
+	if strings.Contains(natalieLobby, `href="/admin"`) || !strings.Contains(natalieLobby, `href="/history"`) {
+		t.Fatal("natalie lobby showed admin or hid history")
 	}
 	assertHidden(t, lobby, discarded.Hands[game.Seat0])
 	assertHidden(t, lobby, discarded.Hands[game.Seat1])
@@ -444,7 +469,7 @@ func TestAdminAndHistory(t *testing.T) {
 	assertHidden(t, adminPage, discarded.Stock)
 
 	historyPage = get(t, client, ts.URL+"/history", bea)
-	if !strings.Contains(historyPage, "ada went out.") || !strings.Contains(historyPage, "Dealt by ada.") {
+	if !strings.Contains(historyPage, "Brayden went out.") || !strings.Contains(historyPage, "Dealt by Brayden.") || strings.Contains(historyPage, `href="/admin"`) {
 		t.Fatalf("history result: %s", historyPage)
 	}
 	if !strings.Contains(historyPage, "laid 10, deadwood 0, score <strong>10</strong>") || !strings.Contains(historyPage, "laid 0, deadwood 5, score <strong>-5</strong>") {
@@ -457,7 +482,7 @@ func TestAdminAndHistory(t *testing.T) {
 	for _, path := range []string{"/admin", "/history"} {
 		res = getStatus(t, client, ts.URL+path, nil)
 		body = readBody(t, res)
-		if res.StatusCode != http.StatusSeeOther || strings.Contains(body, "ada") || strings.Contains(body, "laid 10") {
+		if res.StatusCode != http.StatusSeeOther || strings.Contains(body, "Brayden") || strings.Contains(body, "laid 10") {
 			t.Fatalf("logged-out %s %d %s", path, res.StatusCode, body)
 		}
 	}
@@ -480,7 +505,7 @@ func TestAdminAndHistory(t *testing.T) {
 	if !strings.Contains(body, "Laid points and deadwood must be zero or more.") {
 		t.Fatalf("bad score body: %s", body)
 	}
-	if netFor(t, db, "ada") != 10 {
+	if netFor(t, db, "Brayden") != 10 {
 		t.Fatal("rejected score was saved")
 	}
 
@@ -490,12 +515,20 @@ func TestAdminAndHistory(t *testing.T) {
 	good.Set(fmt.Sprintf("laid-%d", sitting.Seat1), "0")
 	good.Set(fmt.Sprintf("dead-%d", sitting.Seat1), "5")
 	res = post(t, client, ts.URL+"/admin/last-hand", bea, good)
+	if res.StatusCode != http.StatusForbidden {
+		t.Fatalf("natalie score edit %d", res.StatusCode)
+	}
+	res.Body.Close()
+	if netFor(t, db, "Brayden") != 10 || netFor(t, db, "Natalie") != -5 {
+		t.Fatal("natalie score edit was saved")
+	}
+	res = post(t, client, ts.URL+"/admin/last-hand", ada, good)
 	if res.StatusCode != http.StatusSeeOther || res.Header.Get("Location") != "/admin?note=scores" {
 		t.Fatalf("save scores %d %s", res.StatusCode, res.Header.Get("Location"))
 	}
 	res.Body.Close()
-	if netFor(t, db, "ada") != 40 || netFor(t, db, "bea") != -5 {
-		t.Fatalf("nets after edit ada %d bea %d", netFor(t, db, "ada"), netFor(t, db, "bea"))
+	if netFor(t, db, "Brayden") != 40 || netFor(t, db, "Natalie") != -5 {
+		t.Fatalf("nets after edit brayden %d natalie %d", netFor(t, db, "Brayden"), netFor(t, db, "Natalie"))
 	}
 	historyPage = get(t, client, ts.URL+"/history", ada)
 	if !strings.Contains(historyPage, "laid 40, deadwood 0, score <strong>40</strong>") || !strings.Contains(historyPage, `class="lifetime-total">40<`) {
@@ -526,8 +559,8 @@ func TestAdminAndHistory(t *testing.T) {
 	if !strings.Contains(body, "That hand is no longer the latest.") {
 		t.Fatalf("stale body: %s", body)
 	}
-	if netFor(t, db, "ada") != 47 || netFor(t, db, "bea") != -3 {
-		t.Fatalf("stale edit changed nets ada %d bea %d", netFor(t, db, "ada"), netFor(t, db, "bea"))
+	if netFor(t, db, "Brayden") != 47 || netFor(t, db, "Natalie") != -3 {
+		t.Fatalf("stale edit changed nets brayden %d natalie %d", netFor(t, db, "Brayden"), netFor(t, db, "Natalie"))
 	}
 	historyPage = get(t, client, ts.URL+"/history", bea)
 	stalemateAt := strings.Index(historyPage, "Stalemate.")
@@ -536,11 +569,19 @@ func TestAdminAndHistory(t *testing.T) {
 		t.Fatal("history did not list the newest hand first")
 	}
 
-	adaID := playerIDByName(t, db, "ada")
-	beaID := playerIDByName(t, db, "bea")
+	adaID := playerIDByName(t, db, "Brayden")
+	beaID := playerIDByName(t, db, "Natalie")
+	res = post(t, client, ts.URL+"/admin/usernames", bea, url.Values{
+		fmt.Sprintf("name-%d", adaID): {"Natalie"},
+		fmt.Sprintf("name-%d", beaID): {"Natalie"},
+	})
+	if res.StatusCode != http.StatusForbidden {
+		t.Fatalf("natalie rename %d", res.StatusCode)
+	}
+	res.Body.Close()
 	res = post(t, client, ts.URL+"/admin/usernames", ada, url.Values{
-		fmt.Sprintf("name-%d", adaID): {"bea"},
-		fmt.Sprintf("name-%d", beaID): {"bea"},
+		fmt.Sprintf("name-%d", adaID): {"Natalie"},
+		fmt.Sprintf("name-%d", beaID): {"Natalie"},
 	})
 	if res.StatusCode != http.StatusUnprocessableEntity {
 		t.Fatalf("taken username %d", res.StatusCode)
@@ -549,12 +590,12 @@ func TestAdminAndHistory(t *testing.T) {
 	if !strings.Contains(body, "username is already taken") {
 		t.Fatalf("taken username body: %s", body)
 	}
-	if netFor(t, db, "ada") != 47 {
+	if netFor(t, db, "Brayden") != 47 {
 		t.Fatal("rejected rename changed the account")
 	}
 	res = post(t, client, ts.URL+"/admin/usernames", ada, url.Values{
 		fmt.Sprintf("name-%d", adaID): {strings.Repeat("n", 33)},
-		fmt.Sprintf("name-%d", beaID): {"bea"},
+		fmt.Sprintf("name-%d", beaID): {"Natalie"},
 	})
 	if res.StatusCode != http.StatusUnprocessableEntity {
 		t.Fatalf("long username %d", res.StatusCode)
@@ -566,15 +607,16 @@ func TestAdminAndHistory(t *testing.T) {
 
 	res = post(t, client, ts.URL+"/admin/usernames", ada, url.Values{
 		fmt.Sprintf("name-%d", adaID): {"ada-new"},
-		fmt.Sprintf("name-%d", beaID): {"bea"},
+		fmt.Sprintf("name-%d", beaID): {"Natalie"},
 	})
 	if res.StatusCode != http.StatusSeeOther || res.Header.Get("Location") != "/admin?note=names" {
 		t.Fatalf("rename %d %s", res.StatusCode, res.Header.Get("Location"))
 	}
 	res.Body.Close()
-	adminPage = get(t, client, ts.URL+"/admin?note=names", ada)
-	if !strings.Contains(adminPage, "Usernames saved.") || !strings.Contains(adminPage, "ada-new") || !strings.Contains(adminPage, `value="ada-new"`) {
-		t.Fatalf("rename page: %s", adminPage)
+	renamed := getStatus(t, client, ts.URL+"/admin?note=names", ada)
+	renamedBody := readBody(t, renamed)
+	if renamed.StatusCode != http.StatusForbidden || strings.Contains(renamedBody, "Save usernames") {
+		t.Fatalf("renamed account kept admin %d %s", renamed.StatusCode, renamedBody)
 	}
 	historyPage = get(t, client, ts.URL+"/history", bea)
 	if !strings.Contains(historyPage, "ada-new went out.") || strings.Contains(historyPage, ">ada<") {
@@ -585,7 +627,7 @@ func TestAdminAndHistory(t *testing.T) {
 		t.Fatalf("login with the new name %d %s", res.StatusCode, readBody(t, res))
 	}
 	res.Body.Close()
-	res = post(t, client, ts.URL+"/login", nil, url.Values{"username": {"ada"}, "password": {"password1"}})
+	res = post(t, client, ts.URL+"/login", nil, url.Values{"username": {"Brayden"}, "password": {"password1"}})
 	if res.StatusCode != http.StatusUnauthorized {
 		t.Fatalf("old username still logged in: %d", res.StatusCode)
 	}

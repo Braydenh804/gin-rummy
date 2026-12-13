@@ -16,7 +16,7 @@
       </div>
       <nav class="nav-links" aria-label="Pages">
         <a href="/">Table</a>
-        <a href="/admin">Admin</a>
+        {{if .Admin}}<a href="/admin">Admin</a>{{end}}
         <form method="POST" action="/logout" class="logout"><button type="submit">Log out</button></form>
       </nav>
     </header>

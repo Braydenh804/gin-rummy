@@ -41,6 +41,7 @@ type tablePage struct {
 	Error    string
 	YouName  string
 	ThemName string
+	Admin    bool
 }
 
 type lobbyPage struct {
@@ -53,6 +54,7 @@ type lobbyPage struct {
 	HasSitting    bool
 	Note          string
 	Error         string
+	Admin         bool
 }
 
 type messagePage struct {
@@ -616,6 +618,7 @@ func (s *Server) writeTable(w http.ResponseWriter, status int, player auth.Playe
 		Error:      msg,
 		YouName:    youName,
 		ThemName:   themName,
+		Admin:      isAdmin(player),
 	}
 	s.render(w, status, s.table, page)
 }
@@ -648,6 +651,7 @@ func (s *Server) writeLobby(w http.ResponseWriter, status int, player auth.Playe
 		TheirLifetime: lifetime[them.ID],
 		HasSitting:    hasSitting,
 		Error:         msg,
+		Admin:         isAdmin(player),
 	}
 	if hasSitting {
 		if end, went, ok, err := store.LastHand(s.db, sitting.ID); err != nil {

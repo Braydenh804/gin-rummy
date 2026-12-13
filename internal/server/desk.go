@@ -42,6 +42,7 @@ type historyPage struct {
 	YouName   string
 	Lifetimes []historyTotal
 	Sittings  []historySitting
+	Admin     bool
 }
 
 type historyTotal struct {
@@ -76,7 +77,7 @@ type historyScore struct {
 }
 
 func (s *Server) showAdmin(w http.ResponseWriter, r *http.Request) {
-	player, ok := s.signedIn(w, r)
+	player, ok := s.requireAdmin(w, r)
 	if !ok {
 		return
 	}
@@ -86,7 +87,7 @@ func (s *Server) showAdmin(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) renamePlayers(w http.ResponseWriter, r *http.Request) {
-	player, ok := s.signedIn(w, r)
+	player, ok := s.requireAdmin(w, r)
 	if !ok {
 		return
 	}
@@ -114,7 +115,7 @@ func (s *Server) renamePlayers(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) resetHand(w http.ResponseWriter, r *http.Request) {
-	player, ok := s.signedIn(w, r)
+	player, ok := s.requireAdmin(w, r)
 	if !ok {
 		return
 	}
@@ -146,7 +147,7 @@ func (s *Server) resetHand(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) saveLastHand(w http.ResponseWriter, r *http.Request) {
-	player, ok := s.signedIn(w, r)
+	player, ok := s.requireAdmin(w, r)
 	if !ok {
 		return
 	}
@@ -272,7 +273,7 @@ func (s *Server) writeHistory(w http.ResponseWriter, player auth.Player) {
 		s.fail(w, err)
 		return
 	}
-	page := historyPage{YouName: player.Username}
+	page := historyPage{YouName: player.Username, Admin: isAdmin(player)}
 	for _, p := range players {
 		page.Lifetimes = append(page.Lifetimes, historyTotal{Username: p.Username, Total: lifetime[p.ID]})
 	}
@@ -306,6 +307,26 @@ func (s *Server) writeHistory(w http.ResponseWriter, player auth.Player) {
 		page.Sittings = append(page.Sittings, view)
 	}
 	s.render(w, http.StatusOK, s.history, page)
+}
+
+// adminUsername is the only account that can open Admin.
+// History stays available to both players.
+const adminUsername = "Brayden"
+
+func isAdmin(player auth.Player) bool {
+	return player.Username == adminUsername
+}
+
+func (s *Server) requireAdmin(w http.ResponseWriter, r *http.Request) (auth.Player, bool) {
+	player, ok := s.signedIn(w, r)
+	if !ok {
+		return auth.Player{}, false
+	}
+	if !isAdmin(player) {
+		http.Error(w, "That page is not available.", http.StatusForbidden)
+		return auth.Player{}, false
+	}
+	return player, true
 }
 
 func (s *Server) signedIn(w http.ResponseWriter, r *http.Request) (auth.Player, bool) {
