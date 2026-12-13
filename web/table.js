@@ -51,6 +51,10 @@
     if (!button) {
       return;
     }
+    if (button.classList.contains("meld-card") || button.classList.contains("laid-single")) {
+      selectPlayOff(button);
+      return;
+    }
     if (button.classList.contains("pile")) {
       if (!canDraw()) {
         return;
@@ -303,10 +307,52 @@
       event.preventDefault();
       return;
     }
+    if (form.getAttribute("action") === "/lay") {
+      setLayTarget(form);
+    }
     for (var c = 0; c < cards.length; c++) {
       addField(form, "card", cards[c].getAttribute("data-suit") + ":" + cards[c].getAttribute("data-rank"));
     }
   });
+
+  function selectPlayOff(button) {
+    var already = button.classList.contains("selected");
+    var chosen = document.querySelectorAll("button.card.meld-card.selected, button.card.laid-single.selected");
+    var i;
+    for (i = 0; i < chosen.length; i++) {
+      paint(chosen[i], false);
+    }
+    if (!already) {
+      paint(button, true);
+    }
+  }
+
+  // One lay button. A selected table card means play onto that meld.
+  // With no table card selected, the same button starts a new meld.
+  function setLayTarget(form) {
+    var mode = form.querySelector('input[name="mode"]');
+    var meld = form.querySelector('input[name="meld"]');
+    var playOff = document.querySelector("button.card.meld-card.selected, button.card.laid-single.selected");
+    if (playOff) {
+      if (mode) {
+        mode.value = "on";
+      }
+      if (!meld) {
+        meld = document.createElement("input");
+        meld.type = "hidden";
+        meld.name = "meld";
+        form.appendChild(meld);
+      }
+      meld.value = playOff.getAttribute("data-meld");
+      return;
+    }
+    if (mode) {
+      mode.value = "new";
+    }
+    if (meld) {
+      meld.remove();
+    }
+  }
 
   function addField(form, name, value) {
     var input = document.createElement("input");

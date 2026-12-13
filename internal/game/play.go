@@ -210,6 +210,11 @@ func LayOn(snap *Snapshot, meldIndex int, cards []Card) error {
 		if !cardsInHand(s.Hands[s.Turn], cards) {
 			return nil, fmt.Errorf("lay on: not in hand")
 		}
+		for _, card := range cards {
+			if runBlocked(s, meldIndex, card) {
+				return nil, fmt.Errorf("lay on: blocked")
+			}
+		}
 		trial := Meld{
 			Kind:  s.Melds[meldIndex].Kind,
 			Cards: cloneLaid(s.Melds[meldIndex].Cards),
@@ -229,6 +234,7 @@ func LayOn(snap *Snapshot, meldIndex int, cards []Card) error {
 		s.Hands[s.Turn] = next
 		s.Melds[meldIndex] = trial
 		s.LaidPoints[s.Turn] += pointsOf(cards)
+		s.RunBlocks = append(s.RunBlocks, blocksFromSetChoice(s, meldIndex, cards)...)
 		if err := releaseOrKeepObligation(s, cards); err != nil {
 			return nil, err
 		}
@@ -413,6 +419,84 @@ func reverseCards(cards []Card) []Card {
 	return out
 }
 
+func runBlocked(s *Snapshot, meldIndex int, card Card) bool {
+	if meldIndex < 0 || meldIndex >= len(s.Melds) || s.Melds[meldIndex].Kind != MeldRun {
+		return false
+	}
+	for _, block := range s.RunBlocks {
+		if block.Meld == meldIndex && block.Card == card {
+			return true
+		}
+	}
+	return false
+}
+
+// blocksFromSetChoice records the next run card when this lay puts a card
+// on the other player's set and that card could also have extended one of
+// that player's runs. The runs are read as they were before the lay.
+func blocksFromSetChoice(s *Snapshot, meldIndex int, cards []Card) []RunBlock {
+	if meldIndex < 0 || meldIndex >= len(s.Melds) {
+		return nil
+	}
+	set := s.Melds[meldIndex]
+	if set.Kind != MeldSet || set.Owner() != s.Turn.Other() {
+		return nil
+	}
+	var out []RunBlock
+	for _, card := range cards {
+		for i, meld := range s.Melds {
+			if meld.Kind != MeldRun || meld.Owner() != s.Turn.Other() {
+				continue
+			}
+			blocked, ok := nextRunCard(meld, card)
+			if !ok || blockListed(s.RunBlocks, i, blocked) || blockListed(out, i, blocked) {
+				continue
+			}
+			out = append(out, RunBlock{Meld: i, Card: blocked})
+		}
+	}
+	return out
+}
+
+func blockListed(blocks []RunBlock, meld int, card Card) bool {
+	for _, block := range blocks {
+		if block.Meld == meld && block.Card == card {
+			return true
+		}
+	}
+	return false
+}
+
+// nextRunCard is the rank just past card when card would extend run.
+// A high ace has no next card. A low ace has no previous card.
+func nextRunCard(run Meld, card Card) (Card, bool) {
+	if run.Kind != MeldRun || len(run.Cards) == 0 || card.Suit != run.Cards[0].Card.Suit {
+		return Card{}, false
+	}
+	trial := Meld{Kind: run.Kind, Cards: cloneLaid(run.Cards)}
+	if addCardToMeld(&trial, card, Seat0) != nil {
+		return Card{}, false
+	}
+	low, high, ok := runBounds(run)
+	if !ok || card.Rank == Ace {
+		return Card{}, false
+	}
+	idx, valid := card.Rank.Index()
+	if !valid {
+		return Card{}, false
+	}
+	next := -1
+	switch {
+	case idx == high+1:
+		next = idx + 1
+	case idx == low-1:
+		next = idx - 1
+	default:
+		return Card{}, false
+	}
+	return cardForPos(card.Suit, next)
+}
+
 // commit mutates a clone and publishes it only when the move is legal.
 func commit(snap *Snapshot, fn func(*Snapshot) (*HandResult, error)) (*HandResult, error) {
 	if snap == nil {
@@ -445,6 +529,11 @@ func cloneSnapshot(s Snapshot) Snapshot {
 	if s.Obligation != nil {
 		card := *s.Obligation
 		out.Obligation = &card
+	}
+	if s.RunBlocks == nil {
+		out.RunBlocks = nil
+	} else {
+		out.RunBlocks = append([]RunBlock(nil), s.RunBlocks...)
 	}
 	return out
 }

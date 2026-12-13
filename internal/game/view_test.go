@@ -145,13 +145,13 @@ func TestZoneKeepsALayoffAsOneCard(t *testing.T) {
 	if len(yours.Groups) != 1 || yours.Groups[0].Kind != MeldSet || len(yours.Groups[0].OwnCards()) != 3 {
 		t.Fatalf("your groups %+v", yours.Groups)
 	}
-	if len(yours.Singles) != 1 || yours.Singles[0].Laid.Card.Rank != Seven || yours.Singles[0].Kind != MeldRun {
+	if len(yours.Singles) != 1 || len(yours.Singles[0].Cards) != 1 || yours.Singles[0].Cards[0].Card.Rank != Seven || yours.Singles[0].Kind != MeldRun || yours.Singles[0].Index != 1 {
 		t.Fatalf("your singles %+v", yours.Singles)
 	}
-	if len(theirs.Groups) != 1 || len(theirs.Groups[0].OwnCards()) != 3 || len(theirs.Singles) != 1 {
+	if len(theirs.Groups) != 1 || len(theirs.Groups[0].OwnCards()) != 3 || len(theirs.Singles) != 1 || theirs.Groups[0].Index != 1 {
 		t.Fatalf("their zone %+v", theirs)
 	}
-	if theirs.Singles[0].Laid.Card.Suit != Diamonds || theirs.Groups[0].CardList() != "clubs:7 clubs:8 clubs:9 clubs:10" {
+	if theirs.Singles[0].Cards[0].Card.Suit != Diamonds || theirs.Singles[0].Index != 0 || theirs.Groups[0].CardList() != "clubs:7 clubs:8 clubs:9 clubs:10" {
 		t.Fatal("layoff was folded into a second meld")
 	}
 }

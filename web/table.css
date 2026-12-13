@@ -237,7 +237,7 @@ body.at-table .shell {
   display: flex;
   flex-wrap: wrap;
   align-items: flex-end;
-  gap: 0.75rem 1rem;
+  gap: 0.5rem;
   min-width: 0;
 }
 
@@ -338,6 +338,14 @@ button.stock-back.armed {
   align-items: flex-end;
   gap: 0.5rem;
   max-width: 100%;
+}
+
+.meld-row {
+  gap: 2px;
+}
+
+.meld-row > .laid {
+  width: min-content;
 }
 
 .pile-row {
@@ -616,11 +624,6 @@ button.card.yours.dragging {
   .hand-row .suit-break {
     margin-left: 0.55rem;
   }
-}
-
-.who {
-  margin-top: 0.35rem;
-  color: #ffe7c4;
 }
 
 .actions,

@@ -45,6 +45,13 @@ func TestTableShell(t *testing.T) {
 	if strings.Contains(script, "localstorage") {
 		t.Fatal(`table.js contains "localStorage"`)
 	}
+	css, err := os.ReadFile("table.css")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(css), ".meld-row {\n  gap: 2px;\n}") && !strings.Contains(string(css), ".meld-row {\r\n  gap: 2px;\r\n}") {
+		t.Fatal("cards in one meld are not 2px apart")
+	}
 
 	tmpl, err := template.ParseFiles("table.html")
 	if err != nil {
@@ -94,7 +101,7 @@ func TestTableShell(t *testing.T) {
 	}
 
 	var buf bytes.Buffer
-	if err := tmpl.Execute(&buf, shellPage{PublicView: view, YouName: "Ada", ThemName: "Bea"}); err != nil {
+	if err := tmpl.Execute(&buf, shellPage{PublicView: view, Act: true, YouName: "Ada", ThemName: "Bea"}); err != nil {
 		t.Fatal(err)
 	}
 	body := buf.String()
@@ -117,7 +124,11 @@ func TestTableShell(t *testing.T) {
 		"Tap to choose cards. Drag a card to move it, or use the arrow keys.",
 		`class="card pile" data-suit="spades" data-rank="3"`,
 		`class="card pile top red" data-suit="hearts" data-rank="K"`,
-		`class="card meld-card" data-suit="clubs" data-rank="4"`,
+		`class="card meld-card" data-suit="clubs" data-rank="4" data-meld="0"`,
+		`class="card meld-card" data-suit="clubs" data-rank="8" data-meld="1"`,
+		`class="card laid-single" data-suit="clubs" data-rank="7" data-meld="1"`,
+		`class="card laid-single red" data-suit="diamonds" data-rank="4" data-meld="0"`,
+		"Lay selected cards",
 		`data-cards="clubs:4 hearts:4 spades:4 diamonds:4"`,
 		`data-cards="clubs:7 clubs:8 clubs:9 clubs:10"`,
 		"Added to a set",
@@ -184,6 +195,15 @@ func TestTableShell(t *testing.T) {
 	if strings.Contains(theirs, "❤️") {
 		t.Fatal("heart is on the meld area")
 	}
+	if strings.Contains(body, "Lay selected on this meld") || strings.Contains(body, `name="meld"`) {
+		t.Fatal("per-meld lay buttons are still on the page")
+	}
+	if strings.Count(body, "Lay selected cards") != 1 {
+		t.Fatal("the table should have one lay button")
+	}
+	if strings.Contains(body, "You are") {
+		t.Fatal("table still says who you are")
+	}
 	if strings.Contains(body, "9S-SECRET") {
 		t.Fatal("rendered table contains 9S-SECRET")
 	}
@@ -213,7 +233,7 @@ func TestTableShell(t *testing.T) {
 	for _, want := range []string{
 		"Your hand is empty.",
 		"The discard pile is empty.",
-		"No melds on the table yet.",
+		"No played cards on the table yet.",
 		"It is their turn.",
 		"Draw a card.",
 		`class="opponent-count">0<`,
@@ -222,6 +242,12 @@ func TestTableShell(t *testing.T) {
 		if !strings.Contains(emptyBody, want) {
 			t.Fatalf("empty table missing %q\n%s", want, emptyBody)
 		}
+	}
+	if strings.Contains(emptyBody, "No melds on the table yet.") {
+		t.Fatal("empty table still says no melds")
+	}
+	if strings.Count(emptyBody, "No played cards on the table yet.") != 2 {
+		t.Fatal("both empty meld areas should use the new sentence")
 	}
 	if strings.Contains(emptyBody, "-5") {
 		t.Fatal("empty table hardcoded a total")

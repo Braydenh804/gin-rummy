@@ -90,6 +90,25 @@ After you have opened, you may also add fitting cards to melds already on the ta
 
 A card added to a set must match the rank, and the set must have fewer than 4 cards. A card added to a run must match the suit and extend one end by exactly one rank, using the ace rule above. Each added card has to be legal at the moment it is played.
 
+### Choosing a set or a run
+
+A card may fit the other player's run and the other player's set at the same time. The player chooses which meld receives that card. The game does not choose.
+
+The choice is a card already on that meld. Playing off a card in the set chooses the set. Playing off a card in the run chooses the run. If the player has not chosen one, the lay is not treated as either of those melds.
+
+Laying the card on the set blocks one later addition to that run for the rest of the hand. The blocked card is the next rank in the same direction, on that run only:
+
+- If the card would have extended the high end, the next higher rank of that suit is blocked. A high ace has no next card. The block does not wrap around to a 2.
+- If the card would have extended the low end, the next lower rank of that suit is blocked. A low ace has no previous card. The block does not wrap around to a king.
+
+The other end of that run is not blocked. A different run is not blocked. The blocked card may still be laid in any other legal way, including a new meld, a set, or a different run.
+
+Example. The other player has `5♥ 6♥ 7♥` and a set of eights, `8♣ 8♦ 8♠`. The player holds `8♥`. It can extend that heart run or join the set of eights. If they lay `8♥` on the set, `9♥` cannot be added to that heart run later in the hand. `9♥` can still be used in any other legal way. `4♥` can still be added to the low end of that same run.
+
+Laying the card on the run does not create this block. A card that fits only one meld does not create this block.
+
+Both players are bound by the block. A blocked lay is rejected. The hands, the melds, the discard pile, and the stock stay as they were. The block is stored with the hand on the server. It is not a card in either hand and it is not a stock card.
+
 ### Deeper draw when you have not opened
 
 This is the usual way the obligation card is laid: include it in a new set or run of at least 3, using cards in your hand after the slice is added. Laying that meld opens you if you were not open yet. The new meld may use cards you already held and cards that came in with the slice.

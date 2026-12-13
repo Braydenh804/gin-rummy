@@ -92,6 +92,13 @@ type PublicView struct {
 	LifetimeTotals [2]int  `json:"lifetimeTotals"`
 }
 
+// RunBlock is one card that cannot be added to one run for the rest of the hand.
+// Meld is the index of that run in Snapshot.Melds.
+type RunBlock struct {
+	Meld int  `json:"meld"`
+	Card Card `json:"card"`
+}
+
 // Snapshot is the server-only state of the hand in progress.
 // It holds both hands and the stock order. It is never sent to a browser.
 //
@@ -102,24 +109,27 @@ type PublicView struct {
 // during PhaseDraw.
 //
 // PrevPass is true when the previous turn was a pass. LaidPoints is the
-// running total of cards that seat has laid in this hand.
+// running total of cards that seat has laid in this hand. RunBlocks are
+// cards that cannot be added to one run for the rest of the hand, after
+// a player laid the previous rank on a set instead of that run.
 //
 // This shape is the foundation contract. Add a field only on
 // cursor/game-foundation, and only when rules.md requires it.
 type Snapshot struct {
-	Hands      [2][]Card `json:"hands"`
-	Stock      []Card    `json:"stock"`
-	Discard    []Card    `json:"discard"`
-	Melds      []Meld    `json:"melds"`
-	Dealer     Seat      `json:"dealer"`
-	Turn       Seat      `json:"turn"`
-	Phase      Phase     `json:"phase"`
-	Opened     [2]bool   `json:"opened"`
-	LaidPoints [2]int    `json:"laidPoints"`
-	PrevPass   bool      `json:"prevPass"`
-	Obligation *Card     `json:"obligation"`
-	DrawSource Source    `json:"drawSource"`
-	Drawn      []Card    `json:"drawn"`
+	Hands      [2][]Card  `json:"hands"`
+	Stock      []Card     `json:"stock"`
+	Discard    []Card     `json:"discard"`
+	Melds      []Meld     `json:"melds"`
+	Dealer     Seat       `json:"dealer"`
+	Turn       Seat       `json:"turn"`
+	Phase      Phase      `json:"phase"`
+	Opened     [2]bool    `json:"opened"`
+	LaidPoints [2]int     `json:"laidPoints"`
+	PrevPass   bool       `json:"prevPass"`
+	Obligation *Card      `json:"obligation"`
+	DrawSource Source     `json:"drawSource"`
+	Drawn      []Card     `json:"drawn"`
+	RunBlocks  []RunBlock `json:"runBlocks,omitempty"`
 }
 
 // Public projects the snapshot for one viewer.
@@ -167,6 +177,11 @@ func (s Snapshot) Validate() error {
 	}
 	if err := validateMelds(s.Melds); err != nil {
 		return err
+	}
+	for _, block := range s.RunBlocks {
+		if block.Meld < 0 || block.Meld >= len(s.Melds) || s.Melds[block.Meld].Kind != MeldRun || !block.Card.Valid() {
+			return fmt.Errorf("snapshot: run block")
+		}
 	}
 
 	counts := make(map[Card]int, 52)
@@ -302,15 +317,24 @@ func cardWithPlayer(s Snapshot, card Card) bool {
 // PlayZone is one seat's melds as the table draws them.
 // Groups are melds that seat started. Singles are cards that seat
 // laid onto a meld the other seat started. This is display only.
+// Index on each piece is the meld's place in PublicView.Melds.
 type PlayZone struct {
-	Groups  []Meld
+	Groups  []ShownMeld
 	Singles []SingleLay
 }
 
-// SingleLay is one card added to the other player's meld.
+// ShownMeld is a meld a seat started, plus its public index.
+type ShownMeld struct {
+	Meld
+	Index int
+}
+
+// SingleLay is the cards one seat laid onto one meld they did not start.
+// Cards from the same meld stay together. Index is that meld's public index.
 type SingleLay struct {
-	Laid LaidCard
-	Kind MeldKind
+	Index int
+	Kind  MeldKind
+	Cards []LaidCard
 }
 
 // Zone groups the public melds for the seat that should see them.
@@ -318,19 +342,23 @@ type SingleLay struct {
 // other seat's meld is returned alone, not as another copy of that meld.
 func (v PublicView) Zone(seat Seat) PlayZone {
 	var zone PlayZone
-	for _, meld := range v.Melds {
+	for i, meld := range v.Melds {
 		if meld.Owner() == seat {
-			zone.Groups = append(zone.Groups, meld)
+			zone.Groups = append(zone.Groups, ShownMeld{Meld: meld, Index: i})
 			continue
 		}
+		var cards []LaidCard
 		for _, laid := range meld.OtherCards() {
 			if laid.By == seat {
-				zone.Singles = append(zone.Singles, SingleLay{Laid: laid, Kind: meld.Kind})
+				cards = append(cards, laid)
 			}
+		}
+		if len(cards) > 0 {
+			zone.Singles = append(zone.Singles, SingleLay{Index: i, Kind: meld.Kind, Cards: cards})
 		}
 	}
 	if zone.Groups == nil {
-		zone.Groups = []Meld{}
+		zone.Groups = []ShownMeld{}
 	}
 	if zone.Singles == nil {
 		zone.Singles = []SingleLay{}

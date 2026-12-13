@@ -30,7 +30,6 @@
         <p class="suits" aria-hidden="true"><span class="red">♥</span> <span>♣</span> <span class="red">♦</span> <span>♠</span></p>
         <h1>House Rummy</h1>
         <p class="tagline">A warm table for two.</p>
-        {{if .YouName}}<p class="who">You are {{.YouName}}.</p>{{end}}
       </div>
       <form method="POST" action="/logout" class="logout"><button type="submit">Log out</button></form>
       <div class="turn">
@@ -68,7 +67,7 @@
           {{$theirZone := .Zone $them}}
           {{template "playZone" $theirZone}}
           {{if and (not $theirZone.Groups) (not $theirZone.Singles)}}
-            <p class="empty">{{if .Melds}}Nothing laid yet.{{else}}No melds on the table yet.{{end}}</p>
+            <p class="empty">{{if .Melds}}Nothing laid yet.{{else}}No played cards on the table yet.{{end}}</p>
           {{end}}
         </section>
 
@@ -109,7 +108,7 @@
           {{$yourZone := .Zone $you}}
           {{template "playZone" $yourZone}}
           {{if and (not $yourZone.Groups) (not $yourZone.Singles)}}
-            <p class="empty">{{if .Melds}}Nothing laid yet.{{else}}No melds on the table yet.{{end}}</p>
+            <p class="empty">{{if .Melds}}Nothing laid yet.{{else}}No played cards on the table yet.{{end}}</p>
           {{end}}
         </section>
 
@@ -152,14 +151,7 @@
 
       {{if and .Act (eq .Phase "play")}}
         <section class="actions" aria-label="Moves">
-          <form method="POST" action="/lay" class="needs-cards"><input type="hidden" name="mode" value="new"><button type="submit">Lay selected as a meld</button></form>
-          {{range $i, $meld := .Melds}}
-            <form method="POST" action="/lay" class="needs-cards">
-              <input type="hidden" name="mode" value="on">
-              <input type="hidden" name="meld" value="{{$i}}">
-              <button type="submit">Lay selected on this meld</button>
-            </form>
-          {{end}}
+          <form method="POST" action="/lay" class="needs-cards"><input type="hidden" name="mode" value="new"><button type="submit">Lay selected cards</button></form>
           <form method="POST" action="/discard" class="needs-cards needs-one"><button type="submit">Discard the selected card</button></form>
         </section>
       {{end}}
@@ -173,26 +165,33 @@
 
 {{define "playZone"}}
 {{range .Groups}}
-<article class="meld" data-kind="{{.Kind}}" data-cards="{{.CardList}}">
+{{$index := .Index}}
+<article class="meld" data-kind="{{.Kind}}" data-cards="{{.CardList}}" data-meld="{{$index}}">
   <h3>{{if eq .Kind "set"}}Set{{else if eq .Kind "run"}}Run{{end}}</h3>
   <div class="meld-row">
     {{range .OwnCards}}
       <figure class="laid">
-        <div class="card meld-card{{if or (eq .Card.Suit "hearts") (eq .Card.Suit "diamonds")}} red{{end}}" data-suit="{{.Card.Suit}}" data-rank="{{.Card.Rank}}">
+        <button type="button" class="card meld-card{{if or (eq .Card.Suit "hearts") (eq .Card.Suit "diamonds")}} red{{end}}" data-suit="{{.Card.Suit}}" data-rank="{{.Card.Rank}}" data-meld="{{$index}}" aria-pressed="false">
           {{template "face" .Card}}
-        </div>
+        </button>
       </figure>
     {{end}}
   </div>
 </article>
 {{end}}
 {{range .Singles}}
-<figure class="laid single">
-  <div class="card laid-single{{if or (eq .Laid.Card.Suit "hearts") (eq .Laid.Card.Suit "diamonds")}} red{{end}}" data-suit="{{.Laid.Card.Suit}}" data-rank="{{.Laid.Card.Rank}}">
-    {{template "face" .Laid.Card}}
-  </div>
-  <figcaption>Added to {{if eq .Kind "set"}}a set{{else}}a run{{end}}</figcaption>
-</figure>
+{{$index := .Index}}
+{{$kind := .Kind}}
+<div class="meld-row">
+  {{range .Cards}}
+    <figure class="laid single">
+      <button type="button" class="card laid-single{{if or (eq .Card.Suit "hearts") (eq .Card.Suit "diamonds")}} red{{end}}" data-suit="{{.Card.Suit}}" data-rank="{{.Card.Rank}}" data-meld="{{$index}}" aria-pressed="false">
+        {{template "face" .Card}}
+      </button>
+      <figcaption>Added to {{if eq $kind "set"}}a set{{else}}a run{{end}}</figcaption>
+    </figure>
+  {{end}}
+</div>
 {{end}}
 {{end}}
 

@@ -1189,3 +1189,213 @@ func snapText(s Snapshot) string {
 		s.Turn, s.Phase, s.PrevPass, obl, s.DrawSource, s.Drawn, s.Opened, s.LaidPoints,
 		s.Hands[0], s.Hands[1], s.Discard, len(s.Stock), len(s.Melds))
 }
+
+func TestSetChoiceBlocksTheNextRunCard(t *testing.T) {
+	eight := C(Hearts, Eight)
+	nine := C(Hearts, Nine)
+	four := C(Hearts, Four)
+	keeper := C(Spades, King)
+	snap := layChoice(t, []Card{eight, nine, four, keeper}, []Meld{
+		runOf(Seat1, C(Hearts, Five), C(Hearts, Six), C(Hearts, Seven)),
+		setOf(Seat1, C(Clubs, Eight), C(Diamonds, Eight), C(Spades, Eight)),
+	})
+	if err := LayOn(&snap, 1, []Card{eight}); err != nil {
+		t.Fatal(err)
+	}
+	if len(snap.RunBlocks) != 1 || snap.RunBlocks[0].Meld != 0 || snap.RunBlocks[0].Card != nine {
+		t.Fatalf("blocks %+v", snap.RunBlocks)
+	}
+	before := cloneSnapshot(snap)
+	if err := LayOn(&snap, 0, []Card{nine}); err == nil || !strings.Contains(err.Error(), "blocked") {
+		t.Fatalf("blocked lay err %v", err)
+	}
+	unchanged(t, before, &snap)
+	if err := LayOn(&snap, 0, []Card{four}); err != nil {
+		t.Fatal(err)
+	}
+	assertRun(t, snap.Melds[0], []Card{four, C(Hearts, Five), C(Hearts, Six), C(Hearts, Seven)})
+}
+
+func TestOtherPlayerIsBoundByTheRunBlock(t *testing.T) {
+	eight := C(Hearts, Eight)
+	nine := C(Hearts, Nine)
+	spare := C(Clubs, Two)
+	keeper := C(Spades, King)
+	snap := mustPosition(t, Snapshot{
+		Hands: [2][]Card{{eight, keeper}, {nine, spare}},
+		Melds: []Meld{
+			runOf(Seat1, C(Hearts, Five), C(Hearts, Six), C(Hearts, Seven)),
+			setOf(Seat1, C(Clubs, Eight), C(Diamonds, Eight), C(Spades, Eight)),
+		},
+		Dealer:     Seat1,
+		Turn:       Seat0,
+		Phase:      PhasePlay,
+		Opened:     [2]bool{true, true},
+		DrawSource: SourceStock,
+		Drawn:      []Card{keeper},
+	}, restStock, [2]int{0, 0})
+	if err := LayOn(&snap, 1, []Card{eight}); err != nil {
+		t.Fatal(err)
+	}
+	snap.Turn = Seat1
+	snap.Drawn = []Card{spare}
+	mustValid(t, snap)
+	before := cloneSnapshot(snap)
+	if err := LayOn(&snap, 0, []Card{nine}); err == nil || !strings.Contains(err.Error(), "blocked") {
+		t.Fatalf("other player err %v", err)
+	}
+	unchanged(t, before, &snap)
+}
+
+func TestLowEndChoiceBlocksTheNextLowerCard(t *testing.T) {
+	seven := C(Hearts, Seven)
+	six := C(Hearts, Six)
+	jack := C(Hearts, Jack)
+	keeper := C(Spades, King)
+	snap := layChoice(t, []Card{seven, six, jack, keeper}, []Meld{
+		runOf(Seat1, C(Hearts, Eight), C(Hearts, Nine), C(Hearts, Ten)),
+		setOf(Seat1, C(Clubs, Seven), C(Diamonds, Seven), C(Spades, Seven)),
+	})
+	if err := LayOn(&snap, 1, []Card{seven}); err != nil {
+		t.Fatal(err)
+	}
+	if len(snap.RunBlocks) != 1 || snap.RunBlocks[0].Meld != 0 || snap.RunBlocks[0].Card != six {
+		t.Fatalf("blocks %+v", snap.RunBlocks)
+	}
+	before := cloneSnapshot(snap)
+	if err := LayOn(&snap, 0, []Card{six}); err == nil || !strings.Contains(err.Error(), "blocked") {
+		t.Fatalf("blocked lay err %v", err)
+	}
+	unchanged(t, before, &snap)
+	if err := LayOn(&snap, 0, []Card{jack}); err != nil {
+		t.Fatal(err)
+	}
+	assertRun(t, snap.Melds[0], []Card{C(Hearts, Eight), C(Hearts, Nine), C(Hearts, Ten), jack})
+}
+
+func TestChoosingTheRunLeavesTheNextCardOpen(t *testing.T) {
+	eight := C(Hearts, Eight)
+	nine := C(Hearts, Nine)
+	keeper := C(Spades, King)
+	snap := layChoice(t, []Card{eight, nine, keeper}, []Meld{
+		runOf(Seat1, C(Hearts, Five), C(Hearts, Six), C(Hearts, Seven)),
+		setOf(Seat1, C(Clubs, Eight), C(Diamonds, Eight), C(Spades, Eight)),
+	})
+	if err := LayOn(&snap, 0, []Card{eight}); err != nil {
+		t.Fatal(err)
+	}
+	if len(snap.RunBlocks) != 0 {
+		t.Fatalf("run choice stored %+v", snap.RunBlocks)
+	}
+	if err := LayOn(&snap, 0, []Card{nine}); err != nil {
+		t.Fatal(err)
+	}
+	assertRun(t, snap.Melds[0], []Card{C(Hearts, Five), C(Hearts, Six), C(Hearts, Seven), eight, nine})
+}
+
+func TestOneFitLayDoesNotBlock(t *testing.T) {
+	eight := C(Hearts, Eight)
+	five := C(Hearts, Five)
+	keeper := C(Spades, King)
+	snap := layChoice(t, []Card{eight, five, keeper}, []Meld{
+		runOf(Seat1, C(Hearts, Two), C(Hearts, Three), C(Hearts, Four)),
+		setOf(Seat1, C(Clubs, Eight), C(Diamonds, Eight), C(Spades, Eight)),
+	})
+	if err := LayOn(&snap, 1, []Card{eight}); err != nil {
+		t.Fatal(err)
+	}
+	if len(snap.RunBlocks) != 0 {
+		t.Fatalf("single fit stored %+v", snap.RunBlocks)
+	}
+	if err := LayOn(&snap, 0, []Card{five}); err != nil {
+		t.Fatal(err)
+	}
+	assertRun(t, snap.Melds[0], []Card{C(Hearts, Two), C(Hearts, Three), C(Hearts, Four), five})
+}
+
+func TestRunBlockStaysOnThatRun(t *testing.T) {
+	eight := C(Hearts, Eight)
+	nine := C(Hearts, Nine)
+	keeper := C(Spades, King)
+	snap := layChoice(t, []Card{eight, nine, keeper}, []Meld{
+		runOf(Seat1, C(Hearts, Five), C(Hearts, Six), C(Hearts, Seven)),
+		setOf(Seat1, C(Clubs, Eight), C(Diamonds, Eight), C(Spades, Eight)),
+		runOf(Seat1, C(Hearts, Ten), C(Hearts, Jack), C(Hearts, Queen)),
+	})
+	if err := LayOn(&snap, 1, []Card{eight}); err != nil {
+		t.Fatal(err)
+	}
+	before := cloneSnapshot(snap)
+	if err := LayOn(&snap, 0, []Card{nine}); err == nil || !strings.Contains(err.Error(), "blocked") {
+		t.Fatalf("same run err %v", err)
+	}
+	unchanged(t, before, &snap)
+	if err := LayOn(&snap, 2, []Card{nine}); err != nil {
+		t.Fatal(err)
+	}
+	assertRun(t, snap.Melds[2], []Card{nine, C(Hearts, Ten), C(Hearts, Jack), C(Hearts, Queen)})
+}
+
+func TestAceChoiceDoesNotWrap(t *testing.T) {
+	keeper := C(Spades, King)
+	t.Run("high ace", func(t *testing.T) {
+		ace := C(Hearts, Ace)
+		snap := layChoice(t, []Card{ace, keeper}, []Meld{
+			runOf(Seat1, C(Hearts, Jack), C(Hearts, Queen), C(Hearts, King)),
+			setOf(Seat1, C(Clubs, Ace), C(Diamonds, Ace), C(Spades, Ace)),
+		})
+		if err := LayOn(&snap, 1, []Card{ace}); err != nil {
+			t.Fatal(err)
+		}
+		if len(snap.RunBlocks) != 0 {
+			t.Fatalf("high ace stored %+v", snap.RunBlocks)
+		}
+	})
+	t.Run("low ace", func(t *testing.T) {
+		ace := C(Hearts, Ace)
+		snap := layChoice(t, []Card{ace, keeper}, []Meld{
+			runOf(Seat1, C(Hearts, Two), C(Hearts, Three), C(Hearts, Four)),
+			setOf(Seat1, C(Clubs, Ace), C(Diamonds, Ace), C(Spades, Ace)),
+		})
+		if err := LayOn(&snap, 1, []Card{ace}); err != nil {
+			t.Fatal(err)
+		}
+		if len(snap.RunBlocks) != 0 {
+			t.Fatalf("low ace stored %+v", snap.RunBlocks)
+		}
+	})
+	t.Run("king blocks the high ace", func(t *testing.T) {
+		king := C(Hearts, King)
+		ace := C(Hearts, Ace)
+		snap := layChoice(t, []Card{king, ace, C(Clubs, Two)}, []Meld{
+			runOf(Seat1, C(Hearts, Ten), C(Hearts, Jack), C(Hearts, Queen)),
+			setOf(Seat1, C(Clubs, King), C(Diamonds, King), C(Spades, King)),
+		})
+		if err := LayOn(&snap, 1, []Card{king}); err != nil {
+			t.Fatal(err)
+		}
+		if len(snap.RunBlocks) != 1 || snap.RunBlocks[0].Card != ace || snap.RunBlocks[0].Meld != 0 {
+			t.Fatalf("blocks %+v", snap.RunBlocks)
+		}
+		before := cloneSnapshot(snap)
+		if err := LayOn(&snap, 0, []Card{ace}); err == nil || !strings.Contains(err.Error(), "blocked") {
+			t.Fatalf("ace err %v", err)
+		}
+		unchanged(t, before, &snap)
+	})
+}
+
+func layChoice(t *testing.T, hand []Card, melds []Meld) Snapshot {
+	t.Helper()
+	keeper := hand[len(hand)-1]
+	return mustPosition(t, Snapshot{
+		Hands:      [2][]Card{append([]Card(nil), hand...), nil},
+		Melds:      melds,
+		Dealer:     Seat1,
+		Turn:       Seat0,
+		Phase:      PhasePlay,
+		Opened:     [2]bool{true, true},
+		DrawSource: SourceStock,
+		Drawn:      []Card{keeper},
+	}, restStock, [2]int{0, 1})
+}
