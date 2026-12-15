@@ -15,11 +15,21 @@ var ginTerm = regexp.MustCompile(`(?i)\b(gin|knock(?:ing)?|undercut)\b`)
 
 type shellPage struct {
 	game.PublicView
-	Act      bool
-	Error    string
-	YouName  string
-	ThemName string
-	Admin    bool
+	game.HandMarks
+	Act           bool
+	Error         string
+	YouName       string
+	ThemName      string
+	Admin         bool
+	RunsHighLeft  bool
+	ShowRunsHigh  bool
+	ShowRunsLow   bool
+	ShowSuitsHigh bool
+	ShowSuitsLow  bool
+	ShowAceButton bool
+	AceHigh       bool
+	Sounds        bool
+	UndoKind      string
 }
 
 // go test runs with the working directory set to this package, web/.
@@ -102,7 +112,11 @@ func TestTableShell(t *testing.T) {
 	}
 
 	var buf bytes.Buffer
-	if err := tmpl.Execute(&buf, shellPage{PublicView: view, Act: true, YouName: "Ada", ThemName: "Bea"}); err != nil {
+	if err := tmpl.Execute(&buf, shellPage{
+		PublicView: view, Act: true, YouName: "Ada", ThemName: "Bea",
+		ShowRunsHigh: true, ShowRunsLow: true, ShowSuitsHigh: true, ShowSuitsLow: true,
+		ShowAceButton: true,
+	}); err != nil {
 		t.Fatal(err)
 	}
 	body := buf.String()
@@ -134,8 +148,6 @@ func TestTableShell(t *testing.T) {
 		`data-cards="clubs:7 clubs:8 clubs:9 clubs:10"`,
 		"Added to a set",
 		"Added to a run",
-		`class="plaque you"`,
-		`class="plaque them"`,
 		`class="heart" aria-hidden="true">❤️</span>`,
 		`class="session-total">24<`,
 		`class="session-total">0<`,
@@ -146,28 +158,17 @@ func TestTableShell(t *testing.T) {
 		`class="opponent-count">10<`,
 		`class="your-count">3<`,
 		`class="stock-count">21<`,
-		"It is your turn.",
-		"Lay, then discard.",
-		">Ada <",
-		">Bea <",
-		"Opened",
-		"Not opened",
+		"Discard a card.",
+		`class="who">Ada</h2>`,
+		"Aces low",
 		"♥",
 	} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("missing %q\n%s", want, body)
 		}
 	}
-	youAt := strings.Index(body, `class="plaque you"`)
-	themAt := strings.Index(body, `class="plaque them"`)
-	if youAt < 0 || themAt < youAt {
-		t.Fatal("score plaques are out of order")
-	}
-	if strings.Contains(body[youAt:themAt], "❤️") {
-		t.Fatal("heart is on your score")
-	}
-	if !strings.Contains(body[themAt:], "❤️") || !strings.Contains(body[themAt:themAt+400], "Bea") {
-		t.Fatal("heart is not next to the other player's name")
+	if strings.Contains(body, "Opened") || strings.Contains(body, "Not opened") || strings.Contains(body, "It is your turn.") {
+		t.Fatal("table still shows the old turn or opened labels")
 	}
 	theirAt := strings.Index(body, `class="plays theirs"`)
 	midAt := strings.Index(body, `class="middle"`)
@@ -193,8 +194,11 @@ func TestTableShell(t *testing.T) {
 	if strings.Count(body, `data-suit="clubs" data-rank="8"`) != 1 || strings.Count(body, `data-suit="diamonds" data-rank="4"`) != 1 {
 		t.Fatal("a layoff was copied with the whole meld")
 	}
-	if strings.Contains(theirs, "❤️") {
-		t.Fatal("heart is on the meld area")
+	if !strings.Contains(theirs, "❤️") || !strings.Contains(theirs, "Bea") {
+		t.Fatal("heart is not next to the other player's name")
+	}
+	if strings.Contains(yours, "❤️") {
+		t.Fatal("heart is on your melds")
 	}
 	if strings.Contains(body, "Lay selected on this meld") || strings.Contains(body, `name="meld"`) {
 		t.Fatal("per-meld lay buttons are still on the page")
@@ -235,14 +239,17 @@ func TestTableShell(t *testing.T) {
 		"Your hand is empty.",
 		"The discard pile is empty.",
 		"No played cards on the table yet.",
-		"It is their turn.",
-		"Draw a card.",
+		"Their turn.",
 		`class="opponent-count">0<`,
+		`class="stock-count">0<`,
 		`class="lifetime-total">0<`,
 	} {
 		if !strings.Contains(emptyBody, want) {
 			t.Fatalf("empty table missing %q\n%s", want, emptyBody)
 		}
+	}
+	if strings.Contains(emptyBody, "stock-back") || strings.Contains(emptyBody, "Draw a card.") || strings.Contains(emptyBody, "Opened") {
+		t.Fatal("empty stock still shows a card back, a draw prompt, or an opened label")
 	}
 	if strings.Contains(emptyBody, "No melds on the table yet.") {
 		t.Fatal("empty table still says no melds")

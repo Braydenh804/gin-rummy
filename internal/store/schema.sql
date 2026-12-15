@@ -9,7 +9,8 @@ CREATE TABLE IF NOT EXISTS players (
     username TEXT NOT NULL UNIQUE,
     password_hash TEXT NOT NULL,
     created_at TEXT NOT NULL,
-    opening_total INTEGER NOT NULL DEFAULT 0
+    opening_total INTEGER NOT NULL DEFAULT 0,
+    prefs TEXT NOT NULL DEFAULT ''
 );
 
 -- Setup creates two players and then closes. The trigger is the backstop.
@@ -59,12 +60,18 @@ CREATE TABLE IF NOT EXISTS hands (
 CREATE INDEX IF NOT EXISTS hands_play_session ON hands(play_session_id);
 
 -- net is laid points minus deadwood and may be negative.
+-- The draw and turn counts are the hand summary. They are not points.
 CREATE TABLE IF NOT EXISTS hand_scores (
     hand_id INTEGER NOT NULL REFERENCES hands(id),
     player_id INTEGER NOT NULL REFERENCES players(id),
     laid_points INTEGER NOT NULL CHECK (laid_points >= 0),
     deadwood INTEGER NOT NULL CHECK (deadwood >= 0),
     net INTEGER NOT NULL CHECK (net = laid_points - deadwood),
+    stock_draws INTEGER NOT NULL DEFAULT 0 CHECK (stock_draws >= 0),
+    discard_draws INTEGER NOT NULL DEFAULT 0 CHECK (discard_draws >= 0),
+    discard_cards INTEGER NOT NULL DEFAULT 0 CHECK (discard_cards >= 0),
+    playable_discards INTEGER NOT NULL DEFAULT 0 CHECK (playable_discards >= 0),
+    turns INTEGER NOT NULL DEFAULT 0 CHECK (turns >= 0),
     PRIMARY KEY (hand_id, player_id)
 );
 

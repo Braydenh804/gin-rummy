@@ -27,7 +27,9 @@ Each lay is either:
 - a new set or run of at least 3 cards, or
 - one or more cards added to a meld already on the table, when adding is legal.
 
-A lay that would leave you with no cards is illegal. Step 3 still has to happen, so you must hold at least one card when you discard.
+While the stock still has cards, a lay that would leave you with no cards is illegal. Step 3 still has to happen, so you must hold at least one card when you discard.
+
+When the stock is already empty, you may lay the cards that use up your hand. That lay ends the turn. You do not discard, and you have not gone out. The other player takes the next turn. If the stock and the discard pile are both empty, that turn has no card to draw, so the hand ends at once as a stalemate. Score both players with the normal formula. The player who laid those cards has an empty hand, so nothing is subtracted.
 
 ### Going out
 
@@ -35,7 +37,7 @@ You go out only by discarding your last card. After that discard, your hand is e
 
 The card you discard to go out scores nothing. It is not a laid card, and it is not still in your hand.
 
-Laying every card and skipping the discard does not end the hand. That lay is illegal.
+Laying every card and skipping the discard does not make you go out. While the stock still has cards, that lay is illegal. When the stock is empty, that lay is the turn-ending lay described above.
 
 ### The discard pile
 
@@ -152,6 +154,14 @@ When the stock is empty, a player may take the top discard and discard that same
 If the two players both pass on consecutive turns, the hand ends immediately as a **stalemate**. Score both players with the normal hand formula. Both subtract the cards still in their hands. There is no winner and no extra bonus.
 
 A turn that is not a pass clears the consecutive-pass count. One pass by itself does not end the hand.
+
+### Undo
+
+You may undo your latest lay while it is still your play step. A lay is a new set or run, or one or more cards added to a meld. One undo reverses one lay. The cards return to your hand. Laid points, whether you have opened, any run block that lay created, and an obligation that lay put on the table all return to what they were before that lay.
+
+You may undo your latest discard until the other player draws. The card returns to your hand and it is your play step again. That includes a pass that did not end the hand. A lay that used the last cards in your hand, because the stock was empty, may also be undone until the other player draws.
+
+A draw cannot be undone. A discard that ended the hand, whether you went out or the second pass made a stalemate, cannot be undone. The other player cannot undo your lay or your discard.
 
 ## Conventions
 

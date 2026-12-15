@@ -73,10 +73,10 @@ func TestTwoBrowsersHideSecretCards(t *testing.T) {
 	assertHidden(t, leaderPage, snap.Stock)
 	assertHidden(t, otherPage, snap.Hands[snap.Turn])
 	assertHidden(t, otherPage, snap.Stock)
-	if !strings.Contains(leaderPage, "It is your turn.") || !strings.Contains(leaderPage, `aria-label="Draw from the stock"`) {
+	if !strings.Contains(leaderPage, "Draw a card.") || !strings.Contains(leaderPage, `aria-label="Draw from the stock"`) {
 		t.Fatal("leader page did not offer a draw")
 	}
-	if strings.Contains(otherPage, `aria-label="Draw from the stock"`) || strings.Contains(otherPage, "It is your turn.") {
+	if strings.Contains(otherPage, `aria-label="Draw from the stock"`) || strings.Contains(otherPage, "Draw a card.") {
 		t.Fatal("the other page offered the leader's move")
 	}
 	if strings.Contains(leaderPage, "Draw from the stock</button>") || strings.Contains(leaderPage, "playable") {

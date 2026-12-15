@@ -112,24 +112,68 @@ type RunBlock struct {
 // running total of cards that seat has laid in this hand. RunBlocks are
 // cards that cannot be added to one run for the rest of the hand, after
 // a player laid the previous rank on a set instead of that run.
+// Stats count draws, playable discards, and completed turns for the hand.
+// Undo is the lays and the discard that can still be reversed. Each frame
+// holds the snapshot from before that action, without its own undo stack.
 //
 // This shape is the foundation contract. Add a field only on
 // cursor/game-foundation, and only when rules.md requires it.
 type Snapshot struct {
-	Hands      [2][]Card  `json:"hands"`
-	Stock      []Card     `json:"stock"`
-	Discard    []Card     `json:"discard"`
-	Melds      []Meld     `json:"melds"`
-	Dealer     Seat       `json:"dealer"`
-	Turn       Seat       `json:"turn"`
-	Phase      Phase      `json:"phase"`
-	Opened     [2]bool    `json:"opened"`
-	LaidPoints [2]int     `json:"laidPoints"`
-	PrevPass   bool       `json:"prevPass"`
-	Obligation *Card      `json:"obligation"`
-	DrawSource Source     `json:"drawSource"`
-	Drawn      []Card     `json:"drawn"`
-	RunBlocks  []RunBlock `json:"runBlocks,omitempty"`
+	Hands      [2][]Card    `json:"hands"`
+	Stock      []Card       `json:"stock"`
+	Discard    []Card       `json:"discard"`
+	Melds      []Meld       `json:"melds"`
+	Dealer     Seat         `json:"dealer"`
+	Turn       Seat         `json:"turn"`
+	Phase      Phase        `json:"phase"`
+	Opened     [2]bool      `json:"opened"`
+	LaidPoints [2]int       `json:"laidPoints"`
+	PrevPass   bool         `json:"prevPass"`
+	Obligation *Card        `json:"obligation"`
+	DrawSource Source       `json:"drawSource"`
+	Drawn      []Card       `json:"drawn"`
+	RunBlocks  []RunBlock   `json:"runBlocks,omitempty"`
+	Stats      [2]SeatStats `json:"stats"`
+	Undo       []UndoFrame  `json:"undo,omitempty"`
+}
+
+// SeatStats is one player's count for the hand in progress.
+// StockDraws and DiscardDraws count draw actions. A deeper draw is one
+// DiscardDraws and several DiscardCards. PlayableDiscards counts discards
+// that could still have been laid. Turns counts completed turns, including
+// the discard that goes out.
+type SeatStats struct {
+	StockDraws       int `json:"stockDraws"`
+	DiscardDraws     int `json:"discardDraws"`
+	DiscardCards     int `json:"discardCards"`
+	PlayableDiscards int `json:"playableDiscards"`
+	Turns            int `json:"turns"`
+}
+
+// UndoFrame is one lay or discard that can still be reversed.
+// Kind is "lay" or "discard". Before is the table before that action.
+type UndoFrame struct {
+	By     Seat     `json:"by"`
+	Kind   string   `json:"kind"`
+	Before Snapshot `json:"before"`
+}
+
+// HandMarks names the cards just drawn, so the table can point at them.
+// It is display data for the player who drew. It is not part of the public JSON.
+type HandMarks struct {
+	Drawn []Card
+}
+
+// DrawMark is 1-based when card was taken on this turn, in draw order.
+// The last mark of a deeper draw is the obligation card. Zero means the
+// card was already in the hand.
+func (h HandMarks) DrawMark(card Card) int {
+	for i, drawn := range h.Drawn {
+		if drawn == card {
+			return i + 1
+		}
+	}
+	return 0
 }
 
 // Public projects the snapshot for one viewer.
@@ -173,6 +217,16 @@ func (s Snapshot) Validate() error {
 	for seat, points := range s.LaidPoints {
 		if points < 0 {
 			return fmt.Errorf("snapshot: laid points for seat %d", seat)
+		}
+	}
+	for _, stats := range s.Stats {
+		if stats.StockDraws < 0 || stats.DiscardDraws < 0 || stats.DiscardCards < 0 || stats.PlayableDiscards < 0 || stats.Turns < 0 {
+			return fmt.Errorf("snapshot: stats")
+		}
+	}
+	for _, frame := range s.Undo {
+		if !frame.By.Valid() || (frame.Kind != "lay" && frame.Kind != "discard") {
+			return fmt.Errorf("snapshot: undo")
 		}
 	}
 	if err := validateMelds(s.Melds); err != nil {
@@ -364,6 +418,33 @@ func (v PublicView) Zone(seat Seat) PlayZone {
 		zone.Singles = []SingleLay{}
 	}
 	return zone
+}
+
+// ZoneDraw is one seat's melds plus that viewer's run direction.
+// HighLeft shows a run with its highest card on the left. The stored
+// meld stays low-to-high.
+type ZoneDraw struct {
+	PlayZone
+	HighLeft bool
+}
+
+// DrawnZone groups melds for seat and remembers the viewer's run direction.
+func (v PublicView) DrawnZone(seat Seat, highLeft bool) ZoneDraw {
+	return ZoneDraw{PlayZone: v.Zone(seat), HighLeft: highLeft}
+}
+
+// Faces is the starter's cards in the order this viewer should see.
+// A run may be reversed. A set stays in stored order. CardList is unchanged.
+func (z ZoneDraw) Faces(m ShownMeld) []LaidCard {
+	cards := m.OwnCards()
+	if !z.HighLeft || m.Kind != MeldRun {
+		return cards
+	}
+	out := make([]LaidCard, len(cards))
+	for i := range cards {
+		out[len(cards)-1-i] = cards[i]
+	}
+	return out
 }
 
 // Owner is the seat that started this meld.

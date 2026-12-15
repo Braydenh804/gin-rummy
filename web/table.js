@@ -27,14 +27,6 @@
     if (!target || typeof target.closest !== "function") {
       return;
     }
-    var aceSide = target.closest("button.ace-side");
-    if (aceSide) {
-      try {
-        sessionStorage.setItem("ace-side", acesHigh() ? "low" : "high");
-      } catch (err) {}
-      paintAceSide();
-      return;
-    }
     var stock = target.closest("button.stock-back");
     if (stock) {
       if (!canDraw()) {
@@ -291,6 +283,14 @@
         form.appendChild(aces);
       }
     }
+    if (form && form.getAttribute("action") === "/undo" && form.getAttribute("data-sounded") !== "yes") {
+      event.preventDefault();
+      form.setAttribute("data-sounded", "yes");
+      window.setTimeout(function () {
+        form.submit();
+      }, playChime());
+      return;
+    }
     if (!form || !form.classList || !form.classList.contains("needs-cards")) {
       return;
     }
@@ -312,6 +312,14 @@
     }
     for (var c = 0; c < cards.length; c++) {
       addField(form, "card", cards[c].getAttribute("data-suit") + ":" + cards[c].getAttribute("data-rank"));
+    }
+    if (form.getAttribute("action") === "/discard" && form.getAttribute("data-sounded") !== "yes") {
+      event.preventDefault();
+      form.setAttribute("data-sounded", "yes");
+      var wait = playSnap();
+      window.setTimeout(function () {
+        form.submit();
+      }, wait);
     }
   });
 
@@ -368,21 +376,7 @@
   }
 
   function acesHigh() {
-    try {
-      return sessionStorage.getItem("ace-side") === "high";
-    } catch (err) {
-      return false;
-    }
-  }
-
-  function paintAceSide() {
-    var button = document.querySelector("button.ace-side");
-    if (!button) {
-      return;
-    }
-    var high = acesHigh();
-    button.setAttribute("aria-pressed", high ? "true" : "false");
-    button.textContent = high ? "Aces high" : "Aces low";
+    return document.body.getAttribute("data-ace") === "high";
   }
 
   function arm(button) {
@@ -418,7 +412,20 @@
       form.appendChild(input);
     }
     document.body.appendChild(form);
-    form.submit();
+    var wait = 0;
+    if (fields.from === "stock") {
+      wait = playStock();
+    } else if (fields.from === "top") {
+      wait = playRake(1);
+    } else {
+      var piles = document.querySelectorAll("button.card.pile");
+      var index = parseInt(fields.index, 10);
+      var count = piles.length - (isNaN(index) ? 0 : index);
+      wait = playRake(count > 0 ? count : 1);
+    }
+    window.setTimeout(function () {
+      form.submit();
+    }, wait);
   }
 
   // The yellow outline is decided here from the cards already on the page.
@@ -917,6 +924,508 @@
     }
   }
 
-  paintAceSide();
+  var audioCtx = null;
+  var MARKS = { hearts: "♥", diamonds: "♦", clubs: "♣", spades: "♠" };
+
+  function soundsOn() {
+    return document.body.getAttribute("data-sounds") === "yes";
+  }
+
+  function unlockAudio() {
+    var AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) {
+      return null;
+    }
+    if (!audioCtx) {
+      audioCtx = new AC();
+    }
+    if (audioCtx.state === "suspended") {
+      audioCtx.resume();
+    }
+    return audioCtx;
+  }
+
+  document.addEventListener("pointerdown", function () { unlockAudio(); }, true);
+  document.addEventListener("keydown", function () { unlockAudio(); }, true);
+
+  function recentlySounded() {
+    try {
+      return Date.now() - Number(sessionStorage.getItem("sound-at") || 0) < 700;
+    } catch (err) {
+      return false;
+    }
+  }
+
+  function markSounded() {
+    try {
+      sessionStorage.setItem("sound-at", String(Date.now()));
+    } catch (err) {}
+  }
+
+  function canHear() {
+    if (!soundsOn()) {
+      return false;
+    }
+    var ctx = unlockAudio();
+    return !!(ctx && ctx.state === "running" && !recentlySounded());
+  }
+
+  function tone(freq, at, dur, type, gain) {
+    var ctx = audioCtx;
+    if (!ctx) {
+      return;
+    }
+    var osc = ctx.createOscillator();
+    var amp = ctx.createGain();
+    osc.type = type || "sine";
+    osc.frequency.value = freq;
+    var start = ctx.currentTime + at;
+    amp.gain.setValueAtTime(0.0001, start);
+    amp.gain.exponentialRampToValueAtTime(gain, start + 0.02);
+    amp.gain.exponentialRampToValueAtTime(0.0001, start + dur);
+    osc.connect(amp);
+    amp.connect(ctx.destination);
+    osc.start(start);
+    osc.stop(start + dur + 0.02);
+  }
+
+  function noise(at, dur, gain) {
+    var ctx = audioCtx;
+    if (!ctx) {
+      return;
+    }
+    var length = Math.max(1, Math.floor(ctx.sampleRate * dur));
+    var buffer = ctx.createBuffer(1, length, ctx.sampleRate);
+    var data = buffer.getChannelData(0);
+    var i;
+    for (i = 0; i < length; i++) {
+      data[i] = Math.random() * 2 - 1;
+    }
+    var src = ctx.createBufferSource();
+    src.buffer = buffer;
+    var filter = ctx.createBiquadFilter();
+    filter.type = "highpass";
+    filter.frequency.value = 900;
+    var amp = ctx.createGain();
+    var start = ctx.currentTime + at;
+    amp.gain.setValueAtTime(gain, start);
+    amp.gain.exponentialRampToValueAtTime(0.0001, start + dur);
+    src.connect(filter);
+    filter.connect(amp);
+    amp.connect(ctx.destination);
+    src.start(start);
+    src.stop(start + dur);
+  }
+
+  function playChime() {
+    if (!canHear()) {
+      return 0;
+    }
+    markSounded();
+    tone(523, 0, 0.16, "sine", 0.07);
+    tone(784, 0.1, 0.28, "sine", 0.06);
+    return 280;
+  }
+
+  function playStock() {
+    if (!canHear()) {
+      return 0;
+    }
+    markSounded();
+    noise(0, 0.09, 0.05);
+    tone(196, 0.02, 0.12, "triangle", 0.04);
+    return 280;
+  }
+
+  function playSnap() {
+    if (!canHear()) {
+      return 0;
+    }
+    markSounded();
+    noise(0, 0.06, 0.08);
+    tone(140, 0, 0.08, "square", 0.03);
+    return 220;
+  }
+
+  function playRake(count) {
+    if (!canHear()) {
+      return 0;
+    }
+    markSounded();
+    var n = count < 1 ? 1 : count;
+    var notes = n > 6 ? 6 : n;
+    var i;
+    for (i = 0; i < notes; i++) {
+      tone(240 + i * 55, i * (n >= 5 ? 0.045 : 0.07), 0.16, n >= 5 ? "sawtooth" : "triangle", n >= 5 ? 0.035 : 0.045);
+    }
+    if (n >= 5) {
+      tone(880, notes * 0.045, 0.32, "sine", 0.07);
+    }
+    noise(0, 0.05 + Math.min(n, 8) * 0.01, 0.04);
+    return 280;
+  }
+
+  function cardKey(el) {
+    return el.getAttribute("data-suit") + ":" + el.getAttribute("data-rank");
+  }
+
+  function keysFrom(selector) {
+    var nodes = document.querySelectorAll(selector);
+    var out = [];
+    var i;
+    for (i = 0; i < nodes.length; i++) {
+      out.push(cardKey(nodes[i]));
+    }
+    return out;
+  }
+
+  function loadView() {
+    try {
+      var raw = sessionStorage.getItem("table-view");
+      return raw ? JSON.parse(raw) : null;
+    } catch (err) {
+      return null;
+    }
+  }
+
+  function saveView(view) {
+    try {
+      sessionStorage.setItem("table-view", JSON.stringify(view));
+    } catch (err) {}
+  }
+
+  function keptCount(prev, now) {
+    var have = {};
+    var i;
+    for (i = 0; i < now.length; i++) {
+      have[now[i]] = true;
+    }
+    var n = 0;
+    for (i = 0; i < prev.length; i++) {
+      if (have[prev[i]]) {
+        n++;
+      }
+    }
+    return n;
+  }
+
+  function addedKeys(prev, now) {
+    var have = {};
+    var extra = [];
+    var i;
+    for (i = 0; i < prev.length; i++) {
+      have[prev[i]] = (have[prev[i]] || 0) + 1;
+    }
+    for (i = 0; i < now.length; i++) {
+      if (have[now[i]]) {
+        have[now[i]]--;
+      } else {
+        extra.push(now[i]);
+      }
+    }
+    return extra;
+  }
+
+  function removedSuffix(prev, now) {
+    if (!prev || now.length > prev.length) {
+      return [];
+    }
+    var i;
+    for (i = 0; i < now.length; i++) {
+      if (now[i] !== prev[i]) {
+        return [];
+      }
+    }
+    return prev.slice(now.length);
+  }
+
+  function describeMove(prev, now) {
+    if (!prev) {
+      return null;
+    }
+    var hand = now.hand || [];
+    var discard = now.discard || [];
+    if ((now.stock || 0) >= 30 && discard.length <= 1 && hand.length >= 10 && (prev.stock || 0) < 30) {
+      return {
+        gained: [], lost: [], taken: [], dropped: [],
+        stockDown: false, yourTurn: !!now.yourTurn, wasTurn: !!prev.yourTurn
+      };
+    }
+    var kept = keptCount(prev.hand || [], hand);
+    return {
+      gained: kept > 0 ? addedKeys(prev.hand || [], hand) : [],
+      lost: kept > 0 ? addedKeys(hand, prev.hand || []) : [],
+      taken: removedSuffix(prev.discard || [], discard),
+      dropped: removedSuffix(discard, prev.discard || []),
+      stockDown: (prev.stock || 0) > (now.stock || 0),
+      yourTurn: !!now.yourTurn,
+      wasTurn: !!prev.yourTurn
+    };
+  }
+
+  function playDescribed(move) {
+    if (!move) {
+      return false;
+    }
+    if (!move.wasTurn && move.yourTurn) {
+      return playChime() > 0;
+    }
+    if (move.taken.length) {
+      return playRake(move.taken.length) > 0;
+    }
+    if (move.stockDown && !move.dropped.length) {
+      return playStock() > 0;
+    }
+    if (move.dropped.length) {
+      return playSnap() > 0;
+    }
+    return false;
+  }
+
+  function reduceMotion() {
+    return window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  }
+
+  function cardMeasure() {
+    var sample = document.querySelector("button.card.yours, button.card.pile");
+    if (!sample) {
+      return { w: 65, h: 84 };
+    }
+    var rect = sample.getBoundingClientRect();
+    if (rect.width < 24 || rect.width > 110 || rect.height < 24 || rect.height > 150) {
+      return { w: 65, h: 84 };
+    }
+    return { w: rect.width, h: rect.height };
+  }
+
+  // A spot is always one card. A wide area, such as the hand or the pile
+  // row, only supplies a place to start. It does not set the ghost's size.
+  function cardSpot(el) {
+    var size = cardMeasure();
+    if (!el) {
+      return { x: 0, y: 0, w: size.w, h: size.h };
+    }
+    var rect = el.getBoundingClientRect();
+    var wide = rect.width > size.w * 1.8 || rect.height > size.h * 1.8;
+    return {
+      x: wide ? rect.left + (rect.width - size.w) / 2 : rect.left,
+      y: wide ? rect.top + (rect.height - size.h) / 2 : rect.top,
+      w: size.w,
+      h: size.h
+    };
+  }
+
+  function edgeSpot(el) {
+    var size = cardMeasure();
+    var rect = el.getBoundingClientRect();
+    return {
+      x: Math.max(rect.left, rect.right - size.w),
+      y: rect.top + Math.max(0, (rect.height - size.h) / 2),
+      w: size.w,
+      h: size.h
+    };
+  }
+
+  function pileSpot(pile, index, count) {
+    var size = cardMeasure();
+    var rect = pile.getBoundingClientRect();
+    var x = rect.right - size.w - (count - 1 - index) * 12;
+    if (x < rect.left) {
+      x = rect.left;
+    }
+    return { x: x, y: rect.top, w: size.w, h: size.h };
+  }
+
+  function handCard(key) {
+    var cards = document.querySelectorAll("button.card.yours");
+    var i;
+    for (i = 0; i < cards.length; i++) {
+      if (cardKey(cards[i]) === key) {
+        return cards[i];
+      }
+    }
+    return null;
+  }
+
+  function glide(el, from, to, opts) {
+    var dx = to.x - from.x;
+    var dy = to.y - from.y;
+    var arc = opts.arc || -16;
+    var rot = opts.rot || 0;
+    var dur = opts.dur || 420;
+    var delay = opts.delay || 0;
+    if (el.animate) {
+      el.animate([
+        { transform: "translate(0px, 0px) rotate(0deg)" },
+        { transform: "translate(" + (dx * 0.55) + "px, " + (dy * 0.4 + arc) + "px) rotate(" + rot + "deg)", offset: 0.45 },
+        { transform: "translate(" + dx + "px, " + dy + "px) rotate(0deg)" }
+      ], { duration: dur, delay: delay, easing: "cubic-bezier(0.2, 0.7, 0.2, 1)", fill: "forwards" });
+    }
+    window.setTimeout(function () {
+      if (el.parentNode) {
+        el.parentNode.removeChild(el);
+      }
+    }, dur + delay + 40);
+  }
+
+  function flyFace(key, from, to, opts) {
+    var parts = key.split(":");
+    var suit = parts[0];
+    var el = document.createElement("div");
+    el.className = "card fly-card" + (suit === "hearts" || suit === "diamonds" ? " red" : "") + (opts.cls ? " " + opts.cls : "");
+    el.style.left = from.x + "px";
+    el.style.top = from.y + "px";
+    el.innerHTML = '<span class="rank">' + parts[1] + '</span><span class="mark">' + (MARKS[suit] || "") + '</span>';
+    document.body.appendChild(el);
+    glide(el, from, to, opts);
+  }
+
+  function flyBack(fromEl, toEl) {
+    var from = cardSpot(fromEl);
+    var to = cardSpot(toEl);
+    var el = document.createElement("div");
+    el.className = "stock-back fly-card";
+    el.style.left = from.x + "px";
+    el.style.top = from.y + "px";
+    document.body.appendChild(el);
+    glide(el, from, to, { arc: -20, rot: -6, dur: 420, delay: 0 });
+  }
+
+  function launchFaces(keys, anchor, toHand) {
+    var n = keys.length;
+    var dur = n >= 5 ? 720 : n >= 3 ? 560 : 380;
+    var stagger = n >= 5 ? 50 : n >= 3 ? 70 : 40;
+    var arc = n >= 5 ? -36 : n >= 3 ? -24 : -14;
+    var cls = n >= 5 ? "rake" : n >= 3 ? "fan" : "";
+    var opp = document.querySelector(".back-stack") || document.querySelector(".opponent");
+    var wide = anchor.getBoundingClientRect().width > cardMeasure().w * 1.8;
+    var i;
+    for (i = 0; i < n; i++) {
+      var target = toHand ? handCard(keys[i]) : opp;
+      if (target && toHand) {
+        target.classList.add("arriving");
+      }
+      var from = wide ? pileSpot(anchor, i, n) : cardSpot(anchor);
+      var to = target ? cardSpot(target) : from;
+      flyFace(keys[i], from, to, {
+        cls: i === n - 1 && n >= 5 ? "finale" : cls,
+        arc: arc - i * 3,
+        rot: (i % 2 === 0 ? -1 : 1) * (n >= 3 ? 6 : 2),
+        dur: dur,
+        delay: i * stagger
+      });
+    }
+    if (toHand) {
+      window.setTimeout(function () {
+        var j;
+        for (j = 0; j < n; j++) {
+          var card = handCard(keys[j]);
+          if (card) {
+            card.classList.remove("arriving");
+          }
+        }
+      }, dur + stagger * n + 50);
+    }
+  }
+
+  function showMotion(move) {
+    if (!move || reduceMotion()) {
+      return;
+    }
+    var pile = document.querySelector(".pile-row") || document.querySelector(".discard");
+    var stockEl = document.querySelector(".stock-back") || document.querySelector(".stock");
+    var opp = document.querySelector(".back-stack") || document.querySelector(".opponent");
+    var top = document.querySelector("button.card.pile.top");
+    var handRow = document.querySelector(".hand-row") || document.querySelector(".your-side");
+    if (move.gained.length && move.taken.length && pile) {
+      launchFaces(move.taken.slice().reverse(), pile, true);
+      return;
+    }
+    if (move.gained.length && move.stockDown && stockEl) {
+      launchFaces(move.gained, stockEl, true);
+      return;
+    }
+    if (move.lost.length && move.dropped.length && top && handRow) {
+      top.classList.add("arriving");
+      flyFace(move.dropped[move.dropped.length - 1], edgeSpot(handRow), cardSpot(top), { dur: 340, arc: -16, rot: 4 });
+      window.setTimeout(function () { top.classList.remove("arriving"); }, 400);
+      return;
+    }
+    if (!move.gained.length && move.taken.length && pile && opp) {
+      launchFaces(move.taken.slice().reverse(), pile, false);
+      return;
+    }
+    if (!move.gained.length && move.stockDown && stockEl && opp) {
+      flyBack(stockEl, opp);
+      return;
+    }
+    if (!move.lost.length && move.dropped.length && top && opp) {
+      top.classList.add("arriving");
+      flyFace(move.dropped[move.dropped.length - 1], cardSpot(opp), cardSpot(top), { dur: 340, arc: -16, rot: -4 });
+      window.setTimeout(function () { top.classList.remove("arriving"); }, 400);
+    }
+  }
+
+  function applyFresh(prev, gained) {
+    var fresh = {};
+    var nowMs = Date.now();
+    var prevFresh = (prev && prev.fresh) || {};
+    var want = {};
+    var i;
+    for (i = 0; i < gained.length; i++) {
+      want[gained[i]] = true;
+    }
+    var hand = document.querySelectorAll("button.card.yours");
+    for (i = 0; i < hand.length; i++) {
+      var key = cardKey(hand[i]);
+      var started = want[key] ? nowMs : prevFresh[key];
+      if (!started || nowMs - started >= 5000) {
+        continue;
+      }
+      fresh[key] = started;
+      hand[i].classList.add("fresh");
+      hand[i].style.animationDelay = (-(nowMs - started) / 1000) + "s";
+    }
+    return fresh;
+  }
+
+  function currentView() {
+    var stock = document.querySelector(".stock-count");
+    return {
+      hand: keysFrom("button.card.yours"),
+      discard: keysFrom("button.card.pile"),
+      stock: stock ? parseInt(stock.textContent, 10) || 0 : 0,
+      yourTurn: document.body.getAttribute("data-your-turn") === "yes",
+      phase: document.body.getAttribute("data-phase") || "",
+      fresh: {}
+    };
+  }
+
+  function bootMotion() {
+    var prev = loadView();
+    var now = currentView();
+    var move = describeMove(prev, now);
+    now.fresh = applyFresh(prev, move ? move.gained : []);
+    if (move) {
+      showMotion(move);
+      playDescribed(move);
+    }
+    saveView(now);
+  }
+
+  window.tableBeforeRefresh = function (msg) {
+    if (!msg || !msg.yourHand) {
+      return false;
+    }
+    var now = {
+      hand: (msg.yourHand || []).map(function (card) { return card.suit + ":" + card.rank; }),
+      discard: (msg.discard || []).map(function (card) { return card.suit + ":" + card.rank; }),
+      stock: msg.stockCount || 0,
+      yourTurn: msg.turn === msg.you
+    };
+    return playDescribed(describeMove(loadView(), now));
+  };
+
   markPlayable();
+  bootMotion();
 })();

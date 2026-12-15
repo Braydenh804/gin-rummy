@@ -23,41 +23,20 @@
     })();
   </script>
 </head>
-<body class="at-table"{{if and .Act (eq .Phase "draw")}} data-can-draw="yes"{{end}} data-opened="{{if index .Opened $you}}yes{{else}}no{{end}}">
+<body class="at-table{{if .Act}} your-turn{{end}}"{{if and .Act (eq .Phase "draw")}} data-can-draw="yes"{{end}} data-opened="{{if index .Opened $you}}yes{{else}}no{{end}}" data-sounds="{{if .Sounds}}yes{{else}}no{{end}}" data-ace="{{if .AceHigh}}high{{else}}low{{end}}" data-phase="{{.Phase}}" data-your-turn="{{if .Act}}yes{{else}}no{{end}}">
   <div class="shell">
     <header class="banner">
-      <div class="title-block">
-        <p class="suits" aria-hidden="true"><span class="red">♥</span> <span>♣</span> <span class="red">♦</span> <span>♠</span></p>
-        <h1>House Rummy</h1>
-        <p class="tagline">A warm table for two.</p>
-      </div>
+      <h1>House Rummy</h1>
       <nav class="nav-links" aria-label="Pages">
         <a href="/history">History</a>
+        <a href="/settings">Settings</a>
         {{if .Admin}}<a href="/admin">Admin</a>{{end}}
         <form method="POST" action="/logout" class="logout"><button type="submit">Log out</button></form>
       </nav>
-      <div class="turn">
-        <p class="whose">{{if eq .Turn $you}}It is your turn.{{else}}It is their turn.{{end}}</p>
-        <p class="phase">{{if eq .Phase "draw"}}Draw a card.{{else if eq .Phase "play"}}Lay, then discard.{{end}}</p>
-      </div>
     </header>
 
     <main class="page">
       {{if .Error}}<p class="error" role="alert">{{.Error}}</p>{{end}}
-      <section class="scores" aria-label="Scores">
-        <article class="plaque you">
-          <h2>{{.YouName}} <span class="seat-id">Seat {{$you}}</span></h2>
-          <p class="score-line"><span class="score-label">Session</span> <strong class="session-total">{{index .SessionTotals $you}}</strong></p>
-          <p class="score-line"><span class="score-label">Lifetime</span> <strong class="lifetime-total">{{index .LifetimeTotals $you}}</strong></p>
-          <p class="opened">{{if index .Opened $you}}Opened{{else}}Not opened{{end}}</p>
-        </article>
-        <article class="plaque them">
-          <h2>{{.ThemName}} <span class="heart" aria-hidden="true">❤️</span> <span class="seat-id">Seat {{$them}}</span></h2>
-          <p class="score-line"><span class="score-label">Session</span> <strong class="session-total">{{index .SessionTotals $them}}</strong></p>
-          <p class="score-line"><span class="score-label">Lifetime</span> <strong class="lifetime-total">{{index .LifetimeTotals $them}}</strong></p>
-          <p class="opened">{{if index .Opened $them}}Opened{{else}}Not opened{{end}}</p>
-        </article>
-      </section>
 
       <div class="felt">
         <section class="opponent" aria-label="Their hand">
@@ -67,9 +46,13 @@
         </section>
 
         <section class="plays theirs" aria-label="{{.ThemName}} melds">
-          <h2>{{.ThemName}}</h2>
+          <div class="play-head">
+            <h2 class="who">{{.ThemName}} <span class="heart" aria-hidden="true">❤️</span></h2>
+            <p class="score-line"><span class="score-label">Session</span> <strong class="session-total">{{index .SessionTotals $them}}</strong></p>
+            <p class="score-line"><span class="score-label">Lifetime</span> <strong class="lifetime-total">{{index .LifetimeTotals $them}}</strong></p>
+          </div>
+          {{template "playZone" (.DrawnZone $them .RunsHighLeft)}}
           {{$theirZone := .Zone $them}}
-          {{template "playZone" $theirZone}}
           {{if and (not $theirZone.Groups) (not $theirZone.Singles)}}
             <p class="empty">{{if .Melds}}Nothing laid yet.{{else}}No played cards on the table yet.{{end}}</p>
           {{end}}
@@ -78,11 +61,13 @@
         <div class="middle">
           <section class="stock" aria-label="Stock">
             <h2>Stock</h2>
-            {{if and .Act (eq .Phase "draw") (gt .StockCount 0)}}
-              <button type="button" class="stock-back" aria-pressed="false" aria-label="Draw from the stock"></button>
-              <p class="hint">Click twice to draw.</p>
-            {{else}}
-              <div class="stock-back" aria-hidden="true"></div>
+            {{if gt .StockCount 0}}
+              {{if and .Act (eq .Phase "draw")}}
+                <button type="button" class="stock-back" aria-pressed="false" aria-label="Draw from the stock"></button>
+                <p class="hint">Click twice to draw.</p>
+              {{else}}
+                <div class="stock-back" aria-hidden="true"></div>
+              {{end}}
             {{end}}
             <p class="count-line"><strong class="stock-count">{{.StockCount}}</strong> cards</p>
           </section>
@@ -108,9 +93,13 @@
         </div>
 
         <section class="plays yours" aria-label="{{.YouName}} melds">
-          <h2>{{.YouName}}</h2>
+          <div class="play-head">
+            <h2 class="who">{{.YouName}}</h2>
+            <p class="score-line"><span class="score-label">Session</span> <strong class="session-total">{{index .SessionTotals $you}}</strong></p>
+            <p class="score-line"><span class="score-label">Lifetime</span> <strong class="lifetime-total">{{index .LifetimeTotals $you}}</strong></p>
+          </div>
+          {{template "playZone" (.DrawnZone $you .RunsHighLeft)}}
           {{$yourZone := .Zone $you}}
-          {{template "playZone" $yourZone}}
           {{if and (not $yourZone.Groups) (not $yourZone.Singles)}}
             <p class="empty">{{if .Melds}}Nothing laid yet.{{else}}No played cards on the table yet.{{end}}</p>
           {{end}}
@@ -126,24 +115,26 @@
         {{end}}
       </div>
 
-      <section class="your-side" aria-label="Your hand">
+      <section class="your-side{{if .Act}} your-turn{{end}}" aria-label="Your hand">
         <div class="your-head">
           <h2>Your hand</h2>
+          <p class="turn-line">{{if .Act}}{{if eq .Phase "draw"}}Draw a card.{{else}}Discard a card.{{end}}{{else}}Their turn.{{end}}</p>
           <p class="count-line"><strong class="your-count">{{len .YourHand}}</strong> cards</p>
         </div>
         {{if .YourHand}}
           <div class="sorts" aria-label="Sort your hand">
-            <form method="POST" action="/arrange"><input type="hidden" name="mode" value="runs-high"><button type="submit">Ranks, high to low</button></form>
-            <form method="POST" action="/arrange"><input type="hidden" name="mode" value="runs-low"><button type="submit">Ranks, low to high</button></form>
-            <form method="POST" action="/arrange"><input type="hidden" name="mode" value="suits-high"><button type="submit">Suits, high to low</button></form>
-            <form method="POST" action="/arrange"><input type="hidden" name="mode" value="suits-low"><button type="submit">Suits, low to high</button></form>
-            <button type="button" class="ace-side" aria-pressed="false">Aces low</button>
+            {{if .ShowRunsHigh}}<form method="POST" action="/arrange"><input type="hidden" name="mode" value="runs-high"><input type="hidden" name="aces" value="{{if .AceHigh}}high{{else}}low{{end}}"><button type="submit">Ranks, high to low</button></form>{{end}}
+            {{if .ShowRunsLow}}<form method="POST" action="/arrange"><input type="hidden" name="mode" value="runs-low"><input type="hidden" name="aces" value="{{if .AceHigh}}high{{else}}low{{end}}"><button type="submit">Ranks, low to high</button></form>{{end}}
+            {{if .ShowSuitsHigh}}<form method="POST" action="/arrange"><input type="hidden" name="mode" value="suits-high"><input type="hidden" name="aces" value="{{if .AceHigh}}high{{else}}low{{end}}"><button type="submit">Suits, high to low</button></form>{{end}}
+            {{if .ShowSuitsLow}}<form method="POST" action="/arrange"><input type="hidden" name="mode" value="suits-low"><input type="hidden" name="aces" value="{{if .AceHigh}}high{{else}}low{{end}}"><button type="submit">Suits, low to high</button></form>{{end}}
+            {{if .ShowAceButton}}<form method="POST" action="/settings/ace"><button type="submit" class="ace-side">{{if .AceHigh}}Aces high{{else}}Aces low{{end}}</button></form>{{end}}
           </div>
           <p class="hint">Tap to choose cards. Drag a card to move it, or use the arrow keys.</p>
           {{$breaks := .SuitBreaks}}
           <div class="hand-row">
             {{range $i, $card := .YourHand}}
-              <button type="button" class="card yours{{if or (eq $card.Suit "hearts") (eq $card.Suit "diamonds")}} red{{end}}{{if index $breaks $i}} suit-break{{end}}" data-suit="{{$card.Suit}}" data-rank="{{$card.Rank}}" aria-pressed="false">
+              {{$mark := $.DrawMark $card}}
+              <button type="button" class="card yours{{if or (eq $card.Suit "hearts") (eq $card.Suit "diamonds")}} red{{end}}{{if index $breaks $i}} suit-break{{end}}" data-suit="{{$card.Suit}}" data-rank="{{$card.Rank}}"{{if gt $mark 0}} data-drawn="{{$mark}}"{{end}} aria-pressed="false">
                 {{template "face" $card}}
               </button>
             {{end}}
@@ -153,10 +144,15 @@
         {{end}}
       </section>
 
-      {{if and .Act (eq .Phase "play")}}
+      {{if or (and .Act (eq .Phase "play")) .UndoKind}}
         <section class="actions" aria-label="Moves">
-          <form method="POST" action="/lay" class="needs-cards"><input type="hidden" name="mode" value="new"><button type="submit">Lay selected cards</button></form>
-          <form method="POST" action="/discard" class="needs-cards needs-one"><button type="submit">Discard the selected card</button></form>
+          {{if and .Act (eq .Phase "play")}}
+            <form method="POST" action="/lay" class="needs-cards"><input type="hidden" name="mode" value="new"><button type="submit">Lay selected cards</button></form>
+            <form method="POST" action="/discard" class="needs-cards needs-one"><button type="submit">Discard the selected card</button></form>
+          {{end}}
+          {{if .UndoKind}}
+            <form method="POST" action="/undo"><button type="submit">{{if eq .UndoKind "discard"}}Undo discard{{else}}Undo last lay{{end}}</button></form>
+          {{end}}
         </section>
       {{end}}
     </main>
@@ -173,7 +169,7 @@
 <article class="meld" data-kind="{{.Kind}}" data-cards="{{.CardList}}" data-meld="{{$index}}">
   <h3>{{if eq .Kind "set"}}Set{{else if eq .Kind "run"}}Run{{end}}</h3>
   <div class="meld-row">
-    {{range .OwnCards}}
+    {{range $.Faces .}}
       <figure class="laid">
         <button type="button" class="card meld-card{{if or (eq .Card.Suit "hearts") (eq .Card.Suit "diamonds")}} red{{end}}" data-suit="{{.Card.Suit}}" data-rank="{{.Card.Rank}}" data-meld="{{$index}}" aria-pressed="false">
           {{template "face" .Card}}

@@ -15,17 +15,28 @@
       </div>
       <nav class="nav-links" aria-label="Pages">
         <a href="/history">History</a>
+        <a href="/settings">Settings</a>
         {{if .Admin}}<a href="/admin">Admin</a>{{end}}
         <form method="POST" action="/logout" class="logout"><button type="submit">Log out</button></form>
       </nav>
     </header>
     <section class="panel" aria-label="Scores">
-      <h2>You, {{.YouName}}</h2>
+      <h2>{{.YouName}}</h2>
       <p class="score-line"><span class="score-label">Session</span> <strong class="session-total">{{.YourSession}}</strong></p>
       <p class="score-line"><span class="score-label">Lifetime</span> <strong class="lifetime-total">{{.YourLifetime}}</strong></p>
       <h2>{{.ThemName}}</h2>
       <p class="score-line"><span class="score-label">Session</span> <strong class="session-total">{{.TheirSession}}</strong></p>
       <p class="score-line"><span class="score-label">Lifetime</span> <strong class="lifetime-total">{{.TheirLifetime}}</strong></p>
+      {{if .Last}}
+        <article class="hand-record" aria-label="Last hand">
+          <h3>Last hand</h3>
+          <p>{{if .Last.Stalemate}}Stalemate.{{else}}{{.Last.WentOutName}} went out.{{end}}</p>
+          {{range .Last.Scores}}
+            <p class="score-line">{{if .Crown}}<span class="crown" aria-label="Most points">👑</span> {{end}}<span class="score-label">{{.Username}}</span> laid {{.Laid}}, deadwood {{.Deadwood}}, score <strong>{{.Net}}</strong></p>
+            <p class="stat-line">{{.StockDraws}} from the deck, {{.DiscardDraws}} from the discard ({{.DiscardCards}} cards), {{.PlayableDiscards}} playable discarded, {{.Turns}} turns.</p>
+          {{end}}
+        </article>
+      {{end}}
       {{if .Note}}<p class="note">{{.Note}}</p>{{end}}
       {{if .Error}}<p class="error" role="alert">{{.Error}}</p>{{end}}
       {{if .HasSitting}}

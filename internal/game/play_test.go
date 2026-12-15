@@ -72,7 +72,7 @@ func TestLayCannotEmptyTheHand(t *testing.T) {
 	t.Run("new meld", func(t *testing.T) {
 		snap := playHand(t, C(Hearts, Ace), C(Hearts, Two), C(Hearts, Three))
 		before := cloneSnapshot(snap)
-		err := LayNew(&snap, []Card{C(Hearts, Three), C(Hearts, Ace), C(Hearts, Two)})
+		_, err := LayNew(&snap, []Card{C(Hearts, Three), C(Hearts, Ace), C(Hearts, Two)})
 		if err == nil {
 			t.Fatal("lay emptied the hand")
 		}
@@ -86,7 +86,7 @@ func TestLayCannotEmptyTheHand(t *testing.T) {
 		kings := []Card{C(Clubs, King), C(Diamonds, King), C(Hearts, King), C(Spades, King)}
 		snap := playHand(t, kings[0], kings[1], kings[2], kings[3])
 		before := cloneSnapshot(snap)
-		if err := LayNew(&snap, kings); err == nil {
+		if _, err := LayNew(&snap, kings); err == nil {
 			t.Fatal("lay emptied the hand")
 		}
 		unchanged(t, before, &snap)
@@ -108,7 +108,7 @@ func TestLayCannotEmptyTheHand(t *testing.T) {
 			Drawn:      []Card{C(Hearts, Eight)},
 		}, restStock, [2]int{})
 		before := cloneSnapshot(snap)
-		if err := LayOn(&snap, 0, []Card{C(Hearts, Eight)}); err == nil {
+		if _, err := LayOn(&snap, 0, []Card{C(Hearts, Eight)}); err == nil {
 			t.Fatal("layoff emptied the hand")
 		}
 		unchanged(t, before, &snap)
@@ -139,7 +139,7 @@ func TestLayCannotEmptyTheHand(t *testing.T) {
 func TestRunAces(t *testing.T) {
 	t.Run("A-2-3", func(t *testing.T) {
 		snap := playHand(t, C(Clubs, Five), C(Hearts, Three), C(Hearts, Ace), C(Hearts, Two))
-		if err := LayNew(&snap, []Card{C(Hearts, Three), C(Hearts, Ace), C(Hearts, Two)}); err != nil {
+		if _, err := LayNew(&snap, []Card{C(Hearts, Three), C(Hearts, Ace), C(Hearts, Two)}); err != nil {
 			t.Fatal(err)
 		}
 		want := []Card{C(Hearts, Ace), C(Hearts, Two), C(Hearts, Three)}
@@ -149,7 +149,7 @@ func TestRunAces(t *testing.T) {
 
 	t.Run("Q-K-A", func(t *testing.T) {
 		snap := playHand(t, C(Clubs, Five), C(Hearts, Ace), C(Hearts, Queen), C(Hearts, King))
-		if err := LayNew(&snap, []Card{C(Hearts, Ace), C(Hearts, Queen), C(Hearts, King)}); err != nil {
+		if _, err := LayNew(&snap, []Card{C(Hearts, Ace), C(Hearts, Queen), C(Hearts, King)}); err != nil {
 			t.Fatal(err)
 		}
 		assertRun(t, snap.Melds[0], []Card{C(Hearts, Queen), C(Hearts, King), C(Hearts, Ace)})
@@ -158,7 +158,7 @@ func TestRunAces(t *testing.T) {
 	t.Run("K-A-2", func(t *testing.T) {
 		snap := playHand(t, C(Clubs, Five), C(Hearts, King), C(Hearts, Ace), C(Hearts, Two))
 		before := cloneSnapshot(snap)
-		if err := LayNew(&snap, []Card{C(Hearts, King), C(Hearts, Ace), C(Hearts, Two)}); err == nil {
+		if _, err := LayNew(&snap, []Card{C(Hearts, King), C(Hearts, Ace), C(Hearts, Two)}); err == nil {
 			t.Fatal("accepted K-A-2")
 		}
 		unchanged(t, before, &snap)
@@ -167,7 +167,7 @@ func TestRunAces(t *testing.T) {
 	t.Run("2-A-K", func(t *testing.T) {
 		snap := playHand(t, C(Clubs, Five), C(Spades, Two), C(Spades, Ace), C(Spades, King))
 		before := cloneSnapshot(snap)
-		if err := LayNew(&snap, []Card{C(Spades, Two), C(Spades, Ace), C(Spades, King)}); err == nil {
+		if _, err := LayNew(&snap, []Card{C(Spades, Two), C(Spades, Ace), C(Spades, King)}); err == nil {
 			t.Fatal("accepted 2-A-K")
 		}
 		unchanged(t, before, &snap)
@@ -175,11 +175,11 @@ func TestRunAces(t *testing.T) {
 
 	t.Run("two onto a high ace", func(t *testing.T) {
 		snap := playHand(t, C(Clubs, Five), C(Hearts, Queen), C(Hearts, King), C(Hearts, Ace), C(Hearts, Two))
-		if err := LayNew(&snap, []Card{C(Hearts, Queen), C(Hearts, King), C(Hearts, Ace)}); err != nil {
+		if _, err := LayNew(&snap, []Card{C(Hearts, Queen), C(Hearts, King), C(Hearts, Ace)}); err != nil {
 			t.Fatal(err)
 		}
 		before := cloneSnapshot(snap)
-		if err := LayOn(&snap, 0, []Card{C(Hearts, Two)}); err == nil {
+		if _, err := LayOn(&snap, 0, []Card{C(Hearts, Two)}); err == nil {
 			t.Fatal("added a two onto a high ace")
 		}
 		unchanged(t, before, &snap)
@@ -187,11 +187,11 @@ func TestRunAces(t *testing.T) {
 
 	t.Run("king onto a low ace", func(t *testing.T) {
 		snap := playHand(t, C(Clubs, Five), C(Hearts, Ace), C(Hearts, Two), C(Hearts, Three), C(Hearts, King))
-		if err := LayNew(&snap, []Card{C(Hearts, Ace), C(Hearts, Two), C(Hearts, Three)}); err != nil {
+		if _, err := LayNew(&snap, []Card{C(Hearts, Ace), C(Hearts, Two), C(Hearts, Three)}); err != nil {
 			t.Fatal(err)
 		}
 		before := cloneSnapshot(snap)
-		if err := LayOn(&snap, 0, []Card{C(Hearts, King)}); err == nil {
+		if _, err := LayOn(&snap, 0, []Card{C(Hearts, King)}); err == nil {
 			t.Fatal("added a king onto a low ace")
 		}
 		unchanged(t, before, &snap)
@@ -199,10 +199,10 @@ func TestRunAces(t *testing.T) {
 
 	t.Run("ace beside a two", func(t *testing.T) {
 		snap := playHand(t, C(Clubs, Five), C(Hearts, Two), C(Hearts, Three), C(Hearts, Four), C(Hearts, Ace))
-		if err := LayNew(&snap, []Card{C(Hearts, Four), C(Hearts, Two), C(Hearts, Three)}); err != nil {
+		if _, err := LayNew(&snap, []Card{C(Hearts, Four), C(Hearts, Two), C(Hearts, Three)}); err != nil {
 			t.Fatal(err)
 		}
-		if err := LayOn(&snap, 0, []Card{C(Hearts, Ace)}); err != nil {
+		if _, err := LayOn(&snap, 0, []Card{C(Hearts, Ace)}); err != nil {
 			t.Fatal(err)
 		}
 		assertRun(t, snap.Melds[0], []Card{C(Hearts, Ace), C(Hearts, Two), C(Hearts, Three), C(Hearts, Four)})
@@ -211,10 +211,10 @@ func TestRunAces(t *testing.T) {
 
 	t.Run("ace beside a king", func(t *testing.T) {
 		snap := playHand(t, C(Clubs, Five), C(Hearts, Jack), C(Hearts, Queen), C(Hearts, King), C(Hearts, Ace))
-		if err := LayNew(&snap, []Card{C(Hearts, King), C(Hearts, Jack), C(Hearts, Queen)}); err != nil {
+		if _, err := LayNew(&snap, []Card{C(Hearts, King), C(Hearts, Jack), C(Hearts, Queen)}); err != nil {
 			t.Fatal(err)
 		}
-		if err := LayOn(&snap, 0, []Card{C(Hearts, Ace)}); err != nil {
+		if _, err := LayOn(&snap, 0, []Card{C(Hearts, Ace)}); err != nil {
 			t.Fatal(err)
 		}
 		assertRun(t, snap.Melds[0], []Card{C(Hearts, Jack), C(Hearts, Queen), C(Hearts, King), C(Hearts, Ace)})
@@ -227,7 +227,7 @@ func TestRunAces(t *testing.T) {
 			hearts = append(hearts, C(Hearts, rank))
 		}
 		snap := playHand(t, C(Clubs, Five), hearts...)
-		if err := LayNew(&snap, reverseCards(hearts)); err != nil {
+		if _, err := LayNew(&snap, reverseCards(hearts)); err != nil {
 			t.Fatal(err)
 		}
 		assertRun(t, snap.Melds[0], hearts)
@@ -318,15 +318,15 @@ func TestUnopenedDeepDrawThenLayoff(t *testing.T) {
 			t.Fatal("discarded under an obligation")
 		}
 		unchanged(t, before, &snap)
-		if err := LayOn(&snap, 0, []Card{C(Spades, King)}); err == nil {
+		if _, err := LayOn(&snap, 0, []Card{C(Spades, King)}); err == nil {
 			t.Fatal("laid the obligation off before opening")
 		}
 		unchanged(t, before, &snap)
-		if err := LayNew(&snap, []Card{C(Spades, Seven), C(Spades, Eight), C(Spades, Nine)}); err == nil {
+		if _, err := LayNew(&snap, []Card{C(Spades, Seven), C(Spades, Eight), C(Spades, Nine)}); err == nil {
 			t.Fatal("opened from the drawn slice")
 		}
 		unchanged(t, before, &snap)
-		if err := LayNew(&snap, []Card{C(Spades, Six), C(Spades, Seven), C(Spades, Eight)}); err == nil {
+		if _, err := LayNew(&snap, []Card{C(Spades, Six), C(Spades, Seven), C(Spades, Eight)}); err == nil {
 			t.Fatal("opening meld used a drawn card")
 		}
 		unchanged(t, before, &snap)
@@ -334,14 +334,14 @@ func TestUnopenedDeepDrawThenLayoff(t *testing.T) {
 			t.Fatal("rejected lays opened")
 		}
 
-		if err := LayNew(&snap, []Card{C(Clubs, Four), C(Clubs, Two), C(Clubs, Three)}); err != nil {
+		if _, err := LayNew(&snap, []Card{C(Clubs, Four), C(Clubs, Two), C(Clubs, Three)}); err != nil {
 			t.Fatal(err)
 		}
 		if !snap.Opened[0] || snap.Obligation == nil || snap.LaidPoints[0] != 15 {
 			t.Fatalf("after opening opened %v obl %v points %d", snap.Opened[0], snap.Obligation, snap.LaidPoints[0])
 		}
 		mustValid(t, snap)
-		if err := LayOn(&snap, 0, []Card{C(Spades, King)}); err != nil {
+		if _, err := LayOn(&snap, 0, []Card{C(Spades, King)}); err != nil {
 			t.Fatal(err)
 		}
 		if snap.Obligation != nil || snap.LaidPoints[0] != 25 {
@@ -378,14 +378,14 @@ func TestUnopenedDeepDrawThenLayoff(t *testing.T) {
 			t.Fatal(err)
 		}
 		before := cloneSnapshot(snap)
-		if err := LayOn(&snap, 0, []Card{C(Hearts, Eight)}); err == nil {
+		if _, err := LayOn(&snap, 0, []Card{C(Hearts, Eight)}); err == nil {
 			t.Fatal("laid off before opening")
 		}
 		unchanged(t, before, &snap)
-		if err := LayNew(&snap, []Card{C(Clubs, Two), C(Clubs, Three), C(Clubs, Four)}); err != nil {
+		if _, err := LayNew(&snap, []Card{C(Clubs, Two), C(Clubs, Three), C(Clubs, Four)}); err != nil {
 			t.Fatal(err)
 		}
-		if err := LayOn(&snap, 0, []Card{C(Hearts, Eight)}); err != nil {
+		if _, err := LayOn(&snap, 0, []Card{C(Hearts, Eight)}); err != nil {
 			t.Fatal(err)
 		}
 		assertRun(t, snap.Melds[0], []Card{C(Hearts, Five), C(Hearts, Six), C(Hearts, Seven), C(Hearts, Eight)})
@@ -411,26 +411,26 @@ func TestUnopenedDeepDrawThenLayoff(t *testing.T) {
 			t.Fatal(err)
 		}
 		before := cloneSnapshot(snap)
-		if err := LayOn(&snap, 0, []Card{C(Hearts, Nine)}); err == nil {
+		if _, err := LayOn(&snap, 0, []Card{C(Hearts, Nine)}); err == nil {
 			t.Fatal("laid the obligation on before opening")
 		}
 		unchanged(t, before, &snap)
-		if err := LayNew(&snap, []Card{C(Clubs, Two), C(Clubs, Three), C(Clubs, Four)}); err != nil {
+		if _, err := LayNew(&snap, []Card{C(Clubs, Two), C(Clubs, Three), C(Clubs, Four)}); err != nil {
 			t.Fatal(err)
 		}
 		opened := cloneSnapshot(snap)
-		if err := LayOn(&snap, 0, []Card{C(Hearts, Nine)}); err == nil {
+		if _, err := LayOn(&snap, 0, []Card{C(Hearts, Nine)}); err == nil {
 			t.Fatal("skipped the connector")
 		}
 		unchanged(t, opened, &snap)
-		if err := LayOn(&snap, 0, []Card{C(Hearts, Eight)}); err != nil {
+		if _, err := LayOn(&snap, 0, []Card{C(Hearts, Eight)}); err != nil {
 			t.Fatal(err)
 		}
 		if snap.Obligation == nil {
 			t.Fatal("connector cleared the obligation")
 		}
 		mustValid(t, snap)
-		if err := LayOn(&snap, 0, []Card{C(Hearts, Nine)}); err != nil {
+		if _, err := LayOn(&snap, 0, []Card{C(Hearts, Nine)}); err != nil {
 			t.Fatal(err)
 		}
 		if snap.Obligation != nil {
@@ -451,7 +451,7 @@ func TestOpenPlayerLaysOffADeepCard(t *testing.T) {
 	if snap.Obligation == nil || *snap.Obligation != C(Hearts, Eight) {
 		t.Fatalf("obligation %v", snap.Obligation)
 	}
-	if err := LayOn(&snap, 0, []Card{C(Hearts, Eight)}); err != nil {
+	if _, err := LayOn(&snap, 0, []Card{C(Hearts, Eight)}); err != nil {
 		t.Fatal(err)
 	}
 	if len(snap.Melds) != 1 || snap.Obligation != nil || !snap.Opened[0] {
@@ -485,15 +485,15 @@ func TestLayThatStrandsTheObligation(t *testing.T) {
 	}
 	mustValid(t, snap)
 	before := cloneSnapshot(snap)
-	if err := LayOn(&snap, 1, []Card{C(Hearts, Eight)}); err == nil {
+	if _, err := LayOn(&snap, 1, []Card{C(Hearts, Eight)}); err == nil {
 		t.Fatal("lay used the only connector")
 	}
 	unchanged(t, before, &snap)
-	if err := LayOn(&snap, 0, []Card{C(Hearts, Nine)}); err == nil {
+	if _, err := LayOn(&snap, 0, []Card{C(Hearts, Nine)}); err == nil {
 		t.Fatal("added the nine across a gap")
 	}
 	unchanged(t, before, &snap)
-	if err := LayOn(&snap, 0, []Card{C(Hearts, Eight), C(Hearts, Nine)}); err != nil {
+	if _, err := LayOn(&snap, 0, []Card{C(Hearts, Eight), C(Hearts, Nine)}); err != nil {
 		t.Fatal(err)
 	}
 	if snap.Obligation != nil {
@@ -702,7 +702,7 @@ func TestPublicOmitsSecretsAfterDrawAndLay(t *testing.T) {
 	if snap.Obligation != nil || snap.DrawSource != SourceStock || snap.Drawn[0] != C(Diamonds, Nine) {
 		t.Fatalf("stock draw source %q drawn %v obl %v", snap.DrawSource, snap.Drawn, snap.Obligation)
 	}
-	if err := LayNew(&snap, []Card{C(Clubs, Three), C(Clubs, Ace), C(Clubs, Two)}); err != nil {
+	if _, err := LayNew(&snap, []Card{C(Clubs, Three), C(Clubs, Ace), C(Clubs, Two)}); err != nil {
 		t.Fatal(err)
 	}
 	assertRun(t, snap.Melds[0], []Card{C(Clubs, Ace), C(Clubs, Two), C(Clubs, Three)})
@@ -739,7 +739,7 @@ func TestSetOfFourOpensAndLayoffDoesNot(t *testing.T) {
 	t.Run("set of four opens", func(t *testing.T) {
 		kings := []Card{C(Clubs, King), C(Diamonds, King), C(Hearts, King), C(Spades, King)}
 		snap := playHand(t, C(Clubs, Five), kings...)
-		if err := LayNew(&snap, []Card{kings[2], kings[0], kings[3], kings[1]}); err != nil {
+		if _, err := LayNew(&snap, []Card{kings[2], kings[0], kings[3], kings[1]}); err != nil {
 			t.Fatal(err)
 		}
 		if !snap.Opened[0] || snap.LaidPoints[0] != 40 || len(snap.Melds[0].Cards) != 4 {
@@ -749,7 +749,7 @@ func TestSetOfFourOpensAndLayoffDoesNot(t *testing.T) {
 			t.Fatal(snap.Melds[0].Kind)
 		}
 		before := cloneSnapshot(snap)
-		if err := LayOn(&snap, 0, []Card{C(Clubs, Five)}); err == nil {
+		if _, err := LayOn(&snap, 0, []Card{C(Clubs, Five)}); err == nil {
 			t.Fatal("added a fifth card")
 		}
 		unchanged(t, before, &snap)
@@ -768,7 +768,7 @@ func TestSetOfFourOpensAndLayoffDoesNot(t *testing.T) {
 			Drawn:      []Card{C(Clubs, Five)},
 		}, restStock, [2]int{0, 10})
 		before := cloneSnapshot(snap)
-		if err := LayOn(&snap, 0, []Card{C(Spades, Ace)}); err == nil {
+		if _, err := LayOn(&snap, 0, []Card{C(Spades, Ace)}); err == nil {
 			t.Fatal("layoff opened a closed player")
 		}
 		unchanged(t, before, &snap)
@@ -788,21 +788,21 @@ func TestSetOfFourOpensAndLayoffDoesNot(t *testing.T) {
 			DrawSource: SourceStock,
 			Drawn:      []Card{C(Clubs, Five)},
 		}, restStock, [2]int{0, 10})
-		if err := LayNew(&snap, []Card{C(Clubs, Queen), C(Diamonds, Queen), C(Hearts, Queen)}); err != nil {
+		if _, err := LayNew(&snap, []Card{C(Clubs, Queen), C(Diamonds, Queen), C(Hearts, Queen)}); err != nil {
 			t.Fatal(err)
 		}
 		if !snap.Opened[0] || snap.Opened[1] {
 			t.Fatalf("opened %v", snap.Opened)
 		}
 		before := cloneSnapshot(snap)
-		if err := LayOn(&snap, 0, []Card{C(Spades, King), C(Clubs, Five)}); err == nil {
+		if _, err := LayOn(&snap, 0, []Card{C(Spades, King), C(Clubs, Five)}); err == nil {
 			t.Fatal("fifth card was added with the fourth")
 		}
 		unchanged(t, before, &snap)
 		if len(snap.Melds[0].Cards) != 3 {
 			t.Fatal("partial layoff stuck")
 		}
-		if err := LayOn(&snap, 0, []Card{C(Spades, King)}); err != nil {
+		if _, err := LayOn(&snap, 0, []Card{C(Spades, King)}); err != nil {
 			t.Fatal(err)
 		}
 		if snap.LaidPoints[0] != 30+10 || snap.Melds[0].Cards[3].By != Seat0 {
@@ -812,7 +812,7 @@ func TestSetOfFourOpensAndLayoffDoesNot(t *testing.T) {
 			t.Fatal("layoff changed who has opened")
 		}
 		held := cloneSnapshot(snap)
-		if err := LayOn(&snap, 0, []Card{C(Clubs, Five)}); err == nil {
+		if _, err := LayOn(&snap, 0, []Card{C(Clubs, Five)}); err == nil {
 			t.Fatal("added a fifth card")
 		}
 		unchanged(t, held, &snap)
@@ -878,7 +878,7 @@ func TestDrawHasNoObligationUntilDeepLay(t *testing.T) {
 		t.Fatal("discarded the obligation")
 	}
 	unchanged(t, before, &deep)
-	if err := LayNew(&deep, []Card{C(Clubs, Seven), C(Hearts, Seven), C(Diamonds, Seven)}); err != nil {
+	if _, err := LayNew(&deep, []Card{C(Clubs, Seven), C(Hearts, Seven), C(Diamonds, Seven)}); err != nil {
 		t.Fatal(err)
 	}
 	if deep.Obligation != nil || !deep.Opened[0] || deep.LaidPoints[0] != 15 {
@@ -1001,7 +1001,7 @@ func TestWrongPhase(t *testing.T) {
 		t.Fatal(err)
 	}
 	before := cloneSnapshot(snap)
-	if err := LayNew(&snap, []Card{C(Clubs, Ace), C(Clubs, Two), C(Clubs, Three)}); err == nil {
+	if _, err := LayNew(&snap, []Card{C(Clubs, Ace), C(Clubs, Two), C(Clubs, Three)}); err == nil {
 		t.Fatal("lay during draw")
 	}
 	unchanged(t, before, &snap)
@@ -1199,18 +1199,18 @@ func TestSetChoiceBlocksTheNextRunCard(t *testing.T) {
 		runOf(Seat1, C(Hearts, Five), C(Hearts, Six), C(Hearts, Seven)),
 		setOf(Seat1, C(Clubs, Eight), C(Diamonds, Eight), C(Spades, Eight)),
 	})
-	if err := LayOn(&snap, 1, []Card{eight}); err != nil {
+	if _, err := LayOn(&snap, 1, []Card{eight}); err != nil {
 		t.Fatal(err)
 	}
 	if len(snap.RunBlocks) != 1 || snap.RunBlocks[0].Meld != 0 || snap.RunBlocks[0].Card != nine {
 		t.Fatalf("blocks %+v", snap.RunBlocks)
 	}
 	before := cloneSnapshot(snap)
-	if err := LayOn(&snap, 0, []Card{nine}); err == nil || !strings.Contains(err.Error(), "blocked") {
+	if _, err := LayOn(&snap, 0, []Card{nine}); err == nil || !strings.Contains(err.Error(), "blocked") {
 		t.Fatalf("blocked lay err %v", err)
 	}
 	unchanged(t, before, &snap)
-	if err := LayOn(&snap, 0, []Card{four}); err != nil {
+	if _, err := LayOn(&snap, 0, []Card{four}); err != nil {
 		t.Fatal(err)
 	}
 	assertRun(t, snap.Melds[0], []Card{four, C(Hearts, Five), C(Hearts, Six), C(Hearts, Seven)})
@@ -1234,14 +1234,14 @@ func TestOtherPlayerIsBoundByTheRunBlock(t *testing.T) {
 		DrawSource: SourceStock,
 		Drawn:      []Card{keeper},
 	}, restStock, [2]int{0, 0})
-	if err := LayOn(&snap, 1, []Card{eight}); err != nil {
+	if _, err := LayOn(&snap, 1, []Card{eight}); err != nil {
 		t.Fatal(err)
 	}
 	snap.Turn = Seat1
 	snap.Drawn = []Card{spare}
 	mustValid(t, snap)
 	before := cloneSnapshot(snap)
-	if err := LayOn(&snap, 0, []Card{nine}); err == nil || !strings.Contains(err.Error(), "blocked") {
+	if _, err := LayOn(&snap, 0, []Card{nine}); err == nil || !strings.Contains(err.Error(), "blocked") {
 		t.Fatalf("other player err %v", err)
 	}
 	unchanged(t, before, &snap)
@@ -1256,18 +1256,18 @@ func TestLowEndChoiceBlocksTheNextLowerCard(t *testing.T) {
 		runOf(Seat1, C(Hearts, Eight), C(Hearts, Nine), C(Hearts, Ten)),
 		setOf(Seat1, C(Clubs, Seven), C(Diamonds, Seven), C(Spades, Seven)),
 	})
-	if err := LayOn(&snap, 1, []Card{seven}); err != nil {
+	if _, err := LayOn(&snap, 1, []Card{seven}); err != nil {
 		t.Fatal(err)
 	}
 	if len(snap.RunBlocks) != 1 || snap.RunBlocks[0].Meld != 0 || snap.RunBlocks[0].Card != six {
 		t.Fatalf("blocks %+v", snap.RunBlocks)
 	}
 	before := cloneSnapshot(snap)
-	if err := LayOn(&snap, 0, []Card{six}); err == nil || !strings.Contains(err.Error(), "blocked") {
+	if _, err := LayOn(&snap, 0, []Card{six}); err == nil || !strings.Contains(err.Error(), "blocked") {
 		t.Fatalf("blocked lay err %v", err)
 	}
 	unchanged(t, before, &snap)
-	if err := LayOn(&snap, 0, []Card{jack}); err != nil {
+	if _, err := LayOn(&snap, 0, []Card{jack}); err != nil {
 		t.Fatal(err)
 	}
 	assertRun(t, snap.Melds[0], []Card{C(Hearts, Eight), C(Hearts, Nine), C(Hearts, Ten), jack})
@@ -1281,13 +1281,13 @@ func TestChoosingTheRunLeavesTheNextCardOpen(t *testing.T) {
 		runOf(Seat1, C(Hearts, Five), C(Hearts, Six), C(Hearts, Seven)),
 		setOf(Seat1, C(Clubs, Eight), C(Diamonds, Eight), C(Spades, Eight)),
 	})
-	if err := LayOn(&snap, 0, []Card{eight}); err != nil {
+	if _, err := LayOn(&snap, 0, []Card{eight}); err != nil {
 		t.Fatal(err)
 	}
 	if len(snap.RunBlocks) != 0 {
 		t.Fatalf("run choice stored %+v", snap.RunBlocks)
 	}
-	if err := LayOn(&snap, 0, []Card{nine}); err != nil {
+	if _, err := LayOn(&snap, 0, []Card{nine}); err != nil {
 		t.Fatal(err)
 	}
 	assertRun(t, snap.Melds[0], []Card{C(Hearts, Five), C(Hearts, Six), C(Hearts, Seven), eight, nine})
@@ -1301,13 +1301,13 @@ func TestOneFitLayDoesNotBlock(t *testing.T) {
 		runOf(Seat1, C(Hearts, Two), C(Hearts, Three), C(Hearts, Four)),
 		setOf(Seat1, C(Clubs, Eight), C(Diamonds, Eight), C(Spades, Eight)),
 	})
-	if err := LayOn(&snap, 1, []Card{eight}); err != nil {
+	if _, err := LayOn(&snap, 1, []Card{eight}); err != nil {
 		t.Fatal(err)
 	}
 	if len(snap.RunBlocks) != 0 {
 		t.Fatalf("single fit stored %+v", snap.RunBlocks)
 	}
-	if err := LayOn(&snap, 0, []Card{five}); err != nil {
+	if _, err := LayOn(&snap, 0, []Card{five}); err != nil {
 		t.Fatal(err)
 	}
 	assertRun(t, snap.Melds[0], []Card{C(Hearts, Two), C(Hearts, Three), C(Hearts, Four), five})
@@ -1322,15 +1322,15 @@ func TestRunBlockStaysOnThatRun(t *testing.T) {
 		setOf(Seat1, C(Clubs, Eight), C(Diamonds, Eight), C(Spades, Eight)),
 		runOf(Seat1, C(Hearts, Ten), C(Hearts, Jack), C(Hearts, Queen)),
 	})
-	if err := LayOn(&snap, 1, []Card{eight}); err != nil {
+	if _, err := LayOn(&snap, 1, []Card{eight}); err != nil {
 		t.Fatal(err)
 	}
 	before := cloneSnapshot(snap)
-	if err := LayOn(&snap, 0, []Card{nine}); err == nil || !strings.Contains(err.Error(), "blocked") {
+	if _, err := LayOn(&snap, 0, []Card{nine}); err == nil || !strings.Contains(err.Error(), "blocked") {
 		t.Fatalf("same run err %v", err)
 	}
 	unchanged(t, before, &snap)
-	if err := LayOn(&snap, 2, []Card{nine}); err != nil {
+	if _, err := LayOn(&snap, 2, []Card{nine}); err != nil {
 		t.Fatal(err)
 	}
 	assertRun(t, snap.Melds[2], []Card{nine, C(Hearts, Ten), C(Hearts, Jack), C(Hearts, Queen)})
@@ -1344,7 +1344,7 @@ func TestAceChoiceDoesNotWrap(t *testing.T) {
 			runOf(Seat1, C(Hearts, Jack), C(Hearts, Queen), C(Hearts, King)),
 			setOf(Seat1, C(Clubs, Ace), C(Diamonds, Ace), C(Spades, Ace)),
 		})
-		if err := LayOn(&snap, 1, []Card{ace}); err != nil {
+		if _, err := LayOn(&snap, 1, []Card{ace}); err != nil {
 			t.Fatal(err)
 		}
 		if len(snap.RunBlocks) != 0 {
@@ -1357,7 +1357,7 @@ func TestAceChoiceDoesNotWrap(t *testing.T) {
 			runOf(Seat1, C(Hearts, Two), C(Hearts, Three), C(Hearts, Four)),
 			setOf(Seat1, C(Clubs, Ace), C(Diamonds, Ace), C(Spades, Ace)),
 		})
-		if err := LayOn(&snap, 1, []Card{ace}); err != nil {
+		if _, err := LayOn(&snap, 1, []Card{ace}); err != nil {
 			t.Fatal(err)
 		}
 		if len(snap.RunBlocks) != 0 {
@@ -1371,14 +1371,14 @@ func TestAceChoiceDoesNotWrap(t *testing.T) {
 			runOf(Seat1, C(Hearts, Ten), C(Hearts, Jack), C(Hearts, Queen)),
 			setOf(Seat1, C(Clubs, King), C(Diamonds, King), C(Spades, King)),
 		})
-		if err := LayOn(&snap, 1, []Card{king}); err != nil {
+		if _, err := LayOn(&snap, 1, []Card{king}); err != nil {
 			t.Fatal(err)
 		}
 		if len(snap.RunBlocks) != 1 || snap.RunBlocks[0].Card != ace || snap.RunBlocks[0].Meld != 0 {
 			t.Fatalf("blocks %+v", snap.RunBlocks)
 		}
 		before := cloneSnapshot(snap)
-		if err := LayOn(&snap, 0, []Card{ace}); err == nil || !strings.Contains(err.Error(), "blocked") {
+		if _, err := LayOn(&snap, 0, []Card{ace}); err == nil || !strings.Contains(err.Error(), "blocked") {
 			t.Fatalf("ace err %v", err)
 		}
 		unchanged(t, before, &snap)
@@ -1398,4 +1398,283 @@ func layChoice(t *testing.T, hand []Card, melds []Meld) Snapshot {
 		DrawSource: SourceStock,
 		Drawn:      []Card{keeper},
 	}, restStock, [2]int{0, 1})
+}
+
+func TestUndoLayThenDiscardUntilTheNextDraw(t *testing.T) {
+	sevenH := C(Hearts, Seven)
+	sevenD := C(Diamonds, Seven)
+	sevenC := C(Clubs, Seven)
+	king := C(Spades, King)
+	spare := C(Clubs, Two)
+	snap := mustPosition(t, Snapshot{
+		Hands:      [2][]Card{{sevenH, sevenD, sevenC, king, spare}, {C(Hearts, Ace)}},
+		Dealer:     Seat1,
+		Turn:       Seat0,
+		Phase:      PhasePlay,
+		DrawSource: SourceStock,
+		Drawn:      []Card{spare},
+	}, restStock, [2]int{0, 8})
+
+	if _, err := LayNew(&snap, []Card{sevenH, sevenD, sevenC}); err != nil {
+		t.Fatal(err)
+	}
+	if !snap.Opened[0] || snap.LaidPoints[0] != 15 || snap.UndoOffer(Seat0) != "lay" || snap.UndoOffer(Seat1) != "" {
+		t.Fatalf("after lay opened %v points %d offer %q", snap.Opened[0], snap.LaidPoints[0], snap.UndoOffer(Seat0))
+	}
+	if err := Undo(&snap, Seat1); err == nil {
+		t.Fatal("the other seat undid the lay")
+	}
+	if err := Undo(&snap, Seat0); err != nil {
+		t.Fatal(err)
+	}
+	if snap.Opened[0] || snap.LaidPoints[0] != 0 || len(snap.Melds) != 0 || !containsCard(snap.Hands[0], sevenH) {
+		t.Fatalf("undo lay opened %v points %d melds %d", snap.Opened[0], snap.LaidPoints[0], len(snap.Melds))
+	}
+	mustValid(t, snap)
+
+	if _, err := LayNew(&snap, []Card{sevenH, sevenD, sevenC}); err != nil {
+		t.Fatal(err)
+	}
+	result, err := Discard(&snap, king)
+	if err != nil || result != nil {
+		t.Fatalf("discard result %v err %v", result, err)
+	}
+	if snap.Stats[0].Turns != 1 || snap.Stats[0].PlayableDiscards != 0 {
+		t.Fatalf("dead discard stats %+v", snap.Stats[0])
+	}
+	if snap.Phase != PhaseDraw || snap.Turn != Seat1 || snap.UndoOffer(Seat0) != "discard" {
+		t.Fatalf("after discard turn %d phase %s offer %q", snap.Turn, snap.Phase, snap.UndoOffer(Seat0))
+	}
+	if err := Undo(&snap, Seat0); err != nil {
+		t.Fatal(err)
+	}
+	if snap.Turn != Seat0 || snap.Phase != PhasePlay || !containsCard(snap.Hands[0], king) || snap.Stats[0].Turns != 0 {
+		t.Fatalf("undo discard turn %d phase %s stats %+v", snap.Turn, snap.Phase, snap.Stats[0])
+	}
+	mustValid(t, snap)
+
+	if _, err := Discard(&snap, king); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := DrawStock(&snap); err != nil {
+		t.Fatal(err)
+	}
+	if snap.Stats[1].StockDraws != 1 || len(snap.Undo) != 0 {
+		t.Fatalf("draw stats %+v undo %d", snap.Stats[1], len(snap.Undo))
+	}
+	if err := Undo(&snap, Seat0); err == nil {
+		t.Fatal("undo survived the next draw")
+	}
+}
+
+func TestUndoOneLayAtATimeAndARunBlock(t *testing.T) {
+	eight := C(Hearts, Eight)
+	nine := C(Hearts, Nine)
+	king := C(Spades, King)
+	snap := mustPosition(t, Snapshot{
+		Hands:      [2][]Card{{eight, nine, king}, nil},
+		Melds:      []Meld{runOf(Seat0, C(Hearts, Five), C(Hearts, Six), C(Hearts, Seven))},
+		Dealer:     Seat1,
+		Turn:       Seat0,
+		Phase:      PhasePlay,
+		Opened:     [2]bool{true, false},
+		DrawSource: SourceStock,
+		Drawn:      []Card{king},
+	}, restStock, [2]int{0, 10})
+	if _, err := LayOn(&snap, 0, []Card{eight}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := LayOn(&snap, 0, []Card{nine}); err != nil {
+		t.Fatal(err)
+	}
+	if err := Undo(&snap, Seat0); err != nil {
+		t.Fatal(err)
+	}
+	if !containsCard(snap.Hands[0], nine) || containsCard(snap.Hands[0], eight) || len(snap.Melds[0].Cards) != 4 {
+		t.Fatalf("first undo hand %v meld %d", snap.Hands[0], len(snap.Melds[0].Cards))
+	}
+	if err := Undo(&snap, Seat0); err != nil {
+		t.Fatal(err)
+	}
+	if !containsCard(snap.Hands[0], eight) || len(snap.Melds[0].Cards) != 3 || snap.LaidPoints[0] != 0 {
+		t.Fatalf("second undo hand %v points %d", snap.Hands[0], snap.LaidPoints[0])
+	}
+	if err := Undo(&snap, Seat0); err == nil {
+		t.Fatal("undo with nothing to reverse")
+	}
+	mustValid(t, snap)
+
+	blocked := layChoice(t, []Card{eight, nine, C(Hearts, Four), king}, []Meld{
+		runOf(Seat1, C(Hearts, Five), C(Hearts, Six), C(Hearts, Seven)),
+		setOf(Seat1, C(Clubs, Eight), C(Diamonds, Eight), C(Spades, Eight)),
+	})
+	if _, err := LayOn(&blocked, 1, []Card{eight}); err != nil {
+		t.Fatal(err)
+	}
+	if len(blocked.RunBlocks) != 1 {
+		t.Fatalf("blocks %+v", blocked.RunBlocks)
+	}
+	if err := Undo(&blocked, Seat0); err != nil {
+		t.Fatal(err)
+	}
+	if len(blocked.RunBlocks) != 0 || !containsCard(blocked.Hands[0], eight) || len(blocked.Melds[1].Cards) != 3 {
+		t.Fatalf("block undo blocks %d hand %v", len(blocked.RunBlocks), blocked.Hands[0])
+	}
+	mustValid(t, blocked)
+}
+
+func TestUndoRestoresAnObligation(t *testing.T) {
+	hand := []Card{
+		C(Hearts, Seven), C(Diamonds, Seven), C(Hearts, Ace), C(Clubs, Two),
+		C(Diamonds, Three), C(Spades, Four), C(Hearts, Five), C(Clubs, Six),
+		C(Diamonds, Eight), C(Clubs, Nine),
+	}
+	snap := mustPosition(t, Snapshot{
+		Hands:   [2][]Card{hand, nil},
+		Discard: []Card{C(Clubs, Seven), C(Spades, Nine)},
+		Dealer:  Seat1, Turn: Seat0, Phase: PhaseDraw,
+	}, restStock, [2]int{0, 10})
+	if _, err := DrawDeep(&snap, 0); err != nil {
+		t.Fatal(err)
+	}
+	if snap.Stats[0].DiscardDraws != 1 || snap.Stats[0].DiscardCards != 2 || len(snap.Undo) != 0 {
+		t.Fatalf("deep stats %+v undo %d", snap.Stats[0], len(snap.Undo))
+	}
+	if _, err := LayNew(&snap, []Card{C(Clubs, Seven), C(Hearts, Seven), C(Diamonds, Seven)}); err != nil {
+		t.Fatal(err)
+	}
+	if snap.Obligation != nil {
+		t.Fatal("obligation stayed after the lay")
+	}
+	if err := Undo(&snap, Seat0); err != nil {
+		t.Fatal(err)
+	}
+	if snap.Obligation == nil || *snap.Obligation != C(Clubs, Seven) || snap.Opened[0] || len(snap.Melds) != 0 {
+		t.Fatalf("restored obl %v opened %v melds %d", snap.Obligation, snap.Opened[0], len(snap.Melds))
+	}
+	mustValid(t, snap)
+}
+
+func TestPlayableDiscardIsCounted(t *testing.T) {
+	sevenH := C(Hearts, Seven)
+	king := C(Spades, King)
+	snap := mustPosition(t, Snapshot{
+		Hands:      [2][]Card{{sevenH, C(Diamonds, Seven), C(Clubs, Seven), king}, nil},
+		Dealer:     Seat1,
+		Turn:       Seat0,
+		Phase:      PhasePlay,
+		DrawSource: SourceStock,
+		Drawn:      []Card{king},
+	}, restStock, [2]int{0, 10})
+	if _, err := Discard(&snap, sevenH); err != nil {
+		t.Fatal(err)
+	}
+	if snap.Stats[0].PlayableDiscards != 1 || snap.Stats[0].Turns != 1 {
+		t.Fatalf("meld discard %+v", snap.Stats[0])
+	}
+
+	eight := C(Hearts, Eight)
+	layoff := mustPosition(t, Snapshot{
+		Hands:      [2][]Card{{eight, king}, nil},
+		Melds:      []Meld{runOf(Seat0, C(Hearts, Five), C(Hearts, Six), C(Hearts, Seven))},
+		Dealer:     Seat1,
+		Turn:       Seat0,
+		Phase:      PhasePlay,
+		Opened:     [2]bool{true, false},
+		DrawSource: SourceStock,
+		Drawn:      []Card{king},
+	}, restStock, [2]int{0, 10})
+	if _, err := Discard(&layoff, eight); err != nil {
+		t.Fatal(err)
+	}
+	if layoff.Stats[0].PlayableDiscards != 1 {
+		t.Fatalf("layoff discard %+v", layoff.Stats[0])
+	}
+}
+
+func TestGoingOutCannotBeUndone(t *testing.T) {
+	only := C(Spades, King)
+	snap := mustPosition(t, Snapshot{
+		Hands:      [2][]Card{{only}, nil},
+		Dealer:     Seat1,
+		Turn:       Seat0,
+		Phase:      PhasePlay,
+		Opened:     [2]bool{true, false},
+		DrawSource: SourceStock,
+		Drawn:      []Card{only},
+	}, restStock, [2]int{0, 10})
+	result, err := Discard(&snap, only)
+	if err != nil || result == nil || result.End != "went_out" {
+		t.Fatalf("result %+v err %v", result, err)
+	}
+	if snap.Stats[0].Turns != 1 || snap.Stats[0].PlayableDiscards != 0 {
+		t.Fatalf("going out stats %+v", snap.Stats[0])
+	}
+	if err := Undo(&snap, Seat0); err == nil {
+		t.Fatal("undid going out")
+	}
+}
+
+func TestEmptyStockLayMayUseTheWholeHand(t *testing.T) {
+	threeH := C(Hearts, Three)
+	threeD := C(Diamonds, Three)
+	threeC := C(Clubs, Three)
+	threes := []Card{threeH, threeD, threeC}
+
+	t.Run("cards remain to draw", func(t *testing.T) {
+		snap := mustPosition(t, Snapshot{
+			Hands:      [2][]Card{threes, nil},
+			Discard:    []Card{C(Spades, King)},
+			Dealer:     Seat1,
+			Turn:       Seat0,
+			Phase:      PhasePlay,
+			DrawSource: SourceDiscard,
+			Drawn:      []Card{threeC},
+		}, restDiscard, [2]int{0, 10})
+		snap.Stock = nil
+		if err := snap.Validate(); err != nil {
+			t.Fatal(err)
+		}
+		result, err := LayNew(&snap, threes)
+		if err != nil || result != nil {
+			t.Fatalf("result %v err %v", result, err)
+		}
+		if len(snap.Hands[0]) != 0 || snap.Turn != Seat1 || snap.Phase != PhaseDraw || snap.Opened[0] == false {
+			t.Fatalf("turn %d phase %s hand %v opened %v", snap.Turn, snap.Phase, snap.Hands[0], snap.Opened[0])
+		}
+		if snap.Stats[0].Turns != 1 || snap.UndoOffer(Seat0) != "lay" {
+			t.Fatalf("stats %+v offer %q", snap.Stats[0], snap.UndoOffer(Seat0))
+		}
+		mustValid(t, snap)
+		if err := Undo(&snap, Seat0); err != nil {
+			t.Fatal(err)
+		}
+		if snap.Turn != Seat0 || snap.Phase != PhasePlay || len(snap.Hands[0]) != 3 {
+			t.Fatalf("undo turn %d phase %s hand %d", snap.Turn, snap.Phase, len(snap.Hands[0]))
+		}
+	})
+
+	t.Run("nothing left to draw ends the hand", func(t *testing.T) {
+		snap := mustPosition(t, Snapshot{
+			Hands:      [2][]Card{append([]Card(nil), threes...), nil},
+			Dealer:     Seat1,
+			Turn:       Seat0,
+			Phase:      PhasePlay,
+			DrawSource: SourceDiscard,
+			Drawn:      []Card{threeC},
+		}, restStock, [2]int{0, 49})
+		if len(snap.Stock) != 0 || len(snap.Discard) != 0 {
+			t.Fatalf("stock %d discard %d", len(snap.Stock), len(snap.Discard))
+		}
+		result, err := LayNew(&snap, threes)
+		if err != nil || result == nil || result.End != "stalemate" || result.WentOut != nil {
+			t.Fatalf("result %+v err %v", result, err)
+		}
+		if result.Scores[0].Laid != 15 || result.Scores[0].Deadwood != 0 || result.Scores[0].Net != 15 {
+			t.Fatalf("score %+v", result.Scores[0])
+		}
+		if result.Scores[1].Deadwood <= 0 {
+			t.Fatalf("other deadwood %+v", result.Scores[1])
+		}
+	})
 }

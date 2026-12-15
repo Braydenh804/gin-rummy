@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Settings</title>
+  <link rel="stylesheet" href="table.css">
+</head>
+<body class="desk">
+  <div class="shell">
+    <header class="banner">
+      <div class="title-block">
+        <h1>Settings</h1>
+        <p class="tagline">Signed in as {{.YouName}}.</p>
+      </div>
+      <nav class="nav-links" aria-label="Pages">
+        <a href="/">Table</a>
+        <a href="/history">History</a>
+        {{if .Admin}}<a href="/admin">Admin</a>{{end}}
+        <form method="POST" action="/logout" class="logout"><button type="submit">Log out</button></form>
+      </nav>
+    </header>
+
+    <section class="panel wide" aria-label="Your table">
+      {{if .Note}}<p class="note">{{.Note}}</p>{{end}}
+      {{if .Error}}<p class="error" role="alert">{{.Error}}</p>{{end}}
+      <form method="POST" action="/settings" class="stack">
+        <fieldset>
+          <legend>Sort buttons on the table</legend>
+          <label class="confirm"><input type="checkbox" name="show-runs-high" value="yes"{{if .ShowRunsHigh}} checked{{end}}> Ranks, high to low</label>
+          <label class="confirm"><input type="checkbox" name="show-runs-low" value="yes"{{if .ShowRunsLow}} checked{{end}}> Ranks, low to high</label>
+          <label class="confirm"><input type="checkbox" name="show-suits-high" value="yes"{{if .ShowSuitsHigh}} checked{{end}}> Suits, high to low</label>
+          <label class="confirm"><input type="checkbox" name="show-suits-low" value="yes"{{if .ShowSuitsLow}} checked{{end}}> Suits, low to high</label>
+        </fieldset>
+
+        <fieldset>
+          <legend>New cards</legend>
+          <label class="confirm"><input type="radio" name="auto" value="keep"{{if not .AutoSort}} checked{{end}}> Keep my order</label>
+          <label class="confirm"><input type="radio" name="auto" value="runs-high"{{if eq .AutoSort "runs-high"}} checked{{end}}> Ranks, high to low</label>
+          <label class="confirm"><input type="radio" name="auto" value="runs-low"{{if eq .AutoSort "runs-low"}} checked{{end}}> Ranks, low to high</label>
+          <label class="confirm"><input type="radio" name="auto" value="suits-high"{{if eq .AutoSort "suits-high"}} checked{{end}}> Suits, high to low</label>
+          <label class="confirm"><input type="radio" name="auto" value="suits-low"{{if eq .AutoSort "suits-low"}} checked{{end}}> Suits, low to high</label>
+        </fieldset>
+
+        <fieldset>
+          <legend>Aces</legend>
+          <label class="confirm"><input type="radio" name="ace" value="low"{{if not .AceHigh}} checked{{end}}> Aces low</label>
+          <label class="confirm"><input type="radio" name="ace" value="high"{{if .AceHigh}} checked{{end}}> Aces high</label>
+          <label class="confirm"><input type="checkbox" name="show-ace" value="yes"{{if .ShowAceButton}} checked{{end}}> Show the aces button on the table</label>
+        </fieldset>
+
+        <fieldset>
+          <legend>The table</legend>
+          <label class="confirm"><input type="checkbox" name="runs-high-left" value="yes"{{if .RunsHighLeft}} checked{{end}}> Show played runs with the highest card on the left</label>
+          <label class="confirm"><input type="checkbox" name="sounds" value="yes"{{if .Sounds}} checked{{end}}> Play sounds</label>
+        </fieldset>
+
+        <button type="submit">Save settings</button>
+      </form>
+    </section>
+  </div>
+</body>
+</html>

@@ -16,6 +16,7 @@
       </div>
       <nav class="nav-links" aria-label="Pages">
         <a href="/">Table</a>
+        <a href="/settings">Settings</a>
         {{if .Admin}}<a href="/admin">Admin</a>{{end}}
         <form method="POST" action="/logout" class="logout"><button type="submit">Log out</button></form>
       </nav>
@@ -44,7 +45,8 @@
           <h3>{{.Finished}}</h3>
           <p>{{if .Stalemate}}Stalemate.{{else}}{{.WentOutName}} went out.{{end}} Dealt by {{.DealerName}}.</p>
           {{range .Scores}}
-          <p class="score-line"><span class="score-label">{{.Username}}</span> laid {{.Laid}}, deadwood {{.Deadwood}}, score <strong>{{.Net}}</strong></p>
+          <p class="score-line">{{if .Crown}}<span class="crown" aria-label="Most points">👑</span> {{end}}<span class="score-label">{{.Username}}</span> laid {{.Laid}}, deadwood {{.Deadwood}}, score <strong>{{.Net}}</strong></p>
+          <p class="stat-line">{{.StockDraws}} from the deck, {{.DiscardDraws}} from the discard ({{.DiscardCards}} cards), {{.PlayableDiscards}} playable discarded, {{.Turns}} turns.</p>
           {{end}}
         </article>
         {{end}}

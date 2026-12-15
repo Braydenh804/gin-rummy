@@ -26,13 +26,27 @@
       if (msg && msg.ready === true) {
         return;
       }
+      if (window.tableLeaving) {
+        return;
+      }
+      window.tableLeaving = true;
       stopped = true;
+      var wait = 0;
+      if (typeof window.tableBeforeRefresh === "function") {
+        try {
+          if (window.tableBeforeRefresh(msg)) {
+            wait = 320;
+          }
+        } catch (err) {}
+      }
       if (document.body && document.body.classList.contains("at-table")) {
         try {
           sessionStorage.setItem("table-scroll", String(window.scrollY));
         } catch (err) {}
       }
-      window.location.reload();
+      window.setTimeout(function () {
+        window.location.reload();
+      }, wait);
     });
     socket.addEventListener("close", function () {
       if (stopped) {

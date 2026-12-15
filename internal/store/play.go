@@ -36,10 +36,15 @@ type Sitting struct {
 // ScoreRow is one player's result for a finished hand.
 // Net is laid points minus deadwood and may be negative.
 type ScoreRow struct {
-	PlayerID int64
-	Laid     int
-	Deadwood int
-	Net      int
+	PlayerID         int64
+	Laid             int
+	Deadwood         int
+	Net              int
+	StockDraws       int
+	DiscardDraws     int
+	DiscardCards     int
+	PlayableDiscards int
+	Turns            int
 }
 
 // Players returns the accounts in id order.
@@ -149,9 +154,12 @@ func RecordResult(db *sql.DB, sessionID, dealerID int64, end string, wentOut *in
 	}
 	for _, score := range scores {
 		if _, err := tx.Exec(`
-			INSERT INTO hand_scores (hand_id, player_id, laid_points, deadwood, net)
-			VALUES (?, ?, ?, ?, ?)`,
+			INSERT INTO hand_scores (
+				hand_id, player_id, laid_points, deadwood, net,
+				stock_draws, discard_draws, discard_cards, playable_discards, turns)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 			handID, score.PlayerID, score.Laid, score.Deadwood, score.Net,
+			score.StockDraws, score.DiscardDraws, score.DiscardCards, score.PlayableDiscards, score.Turns,
 		); err != nil {
 			return err
 		}
@@ -246,11 +254,16 @@ func timestamp() string {
 
 // ScoreEdit is one player's laid points, deadwood, and net on a finished hand.
 type ScoreEdit struct {
-	PlayerID int64
-	Username string
-	Laid     int
-	Deadwood int
-	Net      int
+	PlayerID         int64
+	Username         string
+	Laid             int
+	Deadwood         int
+	Net              int
+	StockDraws       int
+	DiscardDraws     int
+	DiscardCards     int
+	PlayableDiscards int
+	Turns            int
 }
 
 // FinishedHand is one completed hand. Scores are in seat order: seat 0, then seat 1.
@@ -343,6 +356,20 @@ func LatestHand(db *sql.DB) (FinishedHand, bool, error) {
 		return FinishedHand{}, false, nil
 	}
 	return sittings[0].Hands[0], true, nil
+}
+
+// LatestInSession returns the newest completed hand in one sitting.
+func LatestInSession(db *sql.DB, sessionID int64) (FinishedHand, bool, error) {
+	sittings, err := History(db)
+	if err != nil {
+		return FinishedHand{}, false, err
+	}
+	for _, sitting := range sittings {
+		if sitting.ID == sessionID && len(sitting.Hands) > 0 {
+			return sitting.Hands[0], true, nil
+		}
+	}
+	return FinishedHand{}, false, nil
 }
 
 // UpdateLatestScores rewrites laid points and deadwood on the newest completed hand.
@@ -487,7 +514,8 @@ func loadHistoryHands(db *sql.DB) ([]FinishedHand, error) {
 
 func loadHistoryScores(db *sql.DB) (map[int64][]ScoreEdit, error) {
 	rows, err := db.Query(`
-		SELECT hs.hand_id, hs.player_id, p.username, hs.laid_points, hs.deadwood, hs.net
+		SELECT hs.hand_id, hs.player_id, p.username, hs.laid_points, hs.deadwood, hs.net,
+			hs.stock_draws, hs.discard_draws, hs.discard_cards, hs.playable_discards, hs.turns
 		FROM hand_scores hs
 		JOIN players p ON p.id = hs.player_id
 		ORDER BY hs.hand_id, hs.player_id`)
@@ -499,7 +527,10 @@ func loadHistoryScores(db *sql.DB) (map[int64][]ScoreEdit, error) {
 	for rows.Next() {
 		var handID int64
 		var score ScoreEdit
-		if err := rows.Scan(&handID, &score.PlayerID, &score.Username, &score.Laid, &score.Deadwood, &score.Net); err != nil {
+		if err := rows.Scan(
+			&handID, &score.PlayerID, &score.Username, &score.Laid, &score.Deadwood, &score.Net,
+			&score.StockDraws, &score.DiscardDraws, &score.DiscardCards, &score.PlayableDiscards, &score.Turns,
+		); err != nil {
 			return nil, err
 		}
 		out[handID] = append(out[handID], score)

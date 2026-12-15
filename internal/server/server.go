@@ -27,27 +27,31 @@ import (
 
 // Server is the game process: login, the table, and the moves.
 type Server struct {
-	db      *sql.DB
-	web     string
-	mux     *http.ServeMux
-	mu      chan struct{}
-	hub     *hub
-	table   *template.Template
-	login   *template.Template
-	setup   *template.Template
-	lobby   *template.Template
-	wait    *template.Template
-	admin   *template.Template
-	history *template.Template
+	db       *sql.DB
+	web      string
+	mux      *http.ServeMux
+	mu       chan struct{}
+	hub      *hub
+	table    *template.Template
+	login    *template.Template
+	setup    *template.Template
+	lobby    *template.Template
+	wait     *template.Template
+	admin    *template.Template
+	history  *template.Template
+	settings *template.Template
 }
 
 type tablePage struct {
 	game.PublicView
+	game.HandMarks
+	store.Prefs
 	Act      bool
 	Error    string
 	YouName  string
 	ThemName string
 	Admin    bool
+	UndoKind string
 }
 
 type lobbyPage struct {
@@ -61,6 +65,26 @@ type lobbyPage struct {
 	Note          string
 	Error         string
 	Admin         bool
+	Last          *roundHand
+}
+
+type roundHand struct {
+	Stalemate   bool
+	WentOutName string
+	Scores      []roundScore
+}
+
+type roundScore struct {
+	Username         string
+	Laid             int
+	Deadwood         int
+	Net              int
+	StockDraws       int
+	DiscardDraws     int
+	DiscardCards     int
+	PlayableDiscards int
+	Turns            int
+	Crown            bool
 }
 
 type messagePage struct {
@@ -103,6 +127,9 @@ func New(db *sql.DB, webRoot string) (*Server, error) {
 	if s.history, err = template.ParseFiles(filepath.Join(webRoot, "history.html")); err != nil {
 		return nil, err
 	}
+	if s.settings, err = template.ParseFiles(filepath.Join(webRoot, "settings.html")); err != nil {
+		return nil, err
+	}
 	s.hub = newHub()
 	s.routes()
 	return s, nil
@@ -129,9 +156,13 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("POST /admin/reset", s.resetHand)
 	s.mux.HandleFunc("POST /admin/last-hand", s.saveLastHand)
 	s.mux.HandleFunc("GET /history", s.showHistory)
+	s.mux.HandleFunc("GET /settings", s.showSettings)
+	s.mux.HandleFunc("POST /settings", s.saveSettings)
+	s.mux.HandleFunc("POST /settings/ace", s.toggleAce)
 	s.mux.HandleFunc("POST /draw", s.draw)
 	s.mux.HandleFunc("POST /lay", s.lay)
 	s.mux.HandleFunc("POST /discard", s.discard)
+	s.mux.HandleFunc("POST /undo", s.undo)
 	s.mux.HandleFunc("POST /arrange", s.arrange)
 	s.mux.HandleFunc("GET /events", s.events)
 	s.mux.HandleFunc("GET /table.css", s.asset("table.css"))
@@ -323,6 +354,10 @@ func (s *Server) deal(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, err)
 		return
 	}
+	if err := s.sortSeats(&snap, sitting); err != nil {
+		s.fail(w, err)
+		return
+	}
 	if err := saveSnap(s.db, sitting.ID, snap); err != nil {
 		s.fail(w, err)
 		return
@@ -368,20 +403,32 @@ func (s *Server) draw(w http.ResponseWriter, r *http.Request) {
 		if err := r.ParseForm(); err != nil {
 			return nil, err
 		}
+		var (
+			result *game.HandResult
+			err    error
+		)
 		switch r.PostForm.Get("from") {
 		case "stock":
-			return game.DrawStock(snap)
+			result, err = game.DrawStock(snap)
 		case "top":
-			return game.DrawTop(snap)
+			result, err = game.DrawTop(snap)
 		case "deep":
-			index, err := strconv.Atoi(r.PostForm.Get("index"))
+			var index int
+			index, err = strconv.Atoi(r.PostForm.Get("index"))
 			if err != nil {
 				return nil, err
 			}
-			return game.DrawDeep(snap, index)
+			result, err = game.DrawDeep(snap, index)
 		default:
 			return nil, fmt.Errorf("draw")
 		}
+		if err != nil || result != nil {
+			return result, err
+		}
+		if err := s.sortTurn(snap); err != nil {
+			return nil, err
+		}
+		return nil, nil
 	})
 }
 
@@ -396,13 +443,13 @@ func (s *Server) lay(w http.ResponseWriter, r *http.Request) {
 		}
 		switch r.PostForm.Get("mode") {
 		case "new":
-			return nil, game.LayNew(snap, cards)
+			return game.LayNew(snap, cards)
 		case "on":
 			index, err := strconv.Atoi(r.PostForm.Get("meld"))
 			if err != nil {
 				return nil, err
 			}
-			return nil, game.LayOn(snap, index, cards)
+			return game.LayOn(snap, index, cards)
 		default:
 			return nil, fmt.Errorf("lay")
 		}
@@ -461,6 +508,10 @@ func (s *Server) arrange(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	log.Printf("arrange sitting=%d seat=%d", sitting.ID, seat)
+	if err := s.rememberSort(player.ID, r.PostForm.Get("mode"), r.PostForm.Get("aces")); err != nil {
+		s.fail(w, err)
+		return
+	}
 	// A drag posts into a hidden frame so the table does not jump to the top.
 	if r.Header.Get("Sec-Fetch-Dest") == "iframe" {
 		w.WriteHeader(http.StatusNoContent)
@@ -671,13 +722,25 @@ func (s *Server) writeTable(w http.ResponseWriter, status int, player auth.Playe
 	if seat == game.Seat1 {
 		youName, themName = sitting.Seat1Name, sitting.Seat0Name
 	}
+	prefs, err := store.LoadPrefs(s.db, player.ID)
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	var marks game.HandMarks
+	if snap.Turn == seat {
+		marks.Drawn = append([]game.Card(nil), snap.Drawn...)
+	}
 	page := tablePage{
 		PublicView: snap.Public(seat, session, lifetime),
+		HandMarks:  marks,
+		Prefs:      prefs,
 		Act:        snap.Turn == seat,
 		Error:      msg,
 		YouName:    youName,
 		ThemName:   themName,
 		Admin:      isAdmin(player),
+		UndoKind:   snap.UndoOffer(seat),
 	}
 	s.render(w, status, s.table, page)
 }
@@ -713,14 +776,44 @@ func (s *Server) writeLobby(w http.ResponseWriter, status int, player auth.Playe
 		Admin:         isAdmin(player),
 	}
 	if hasSitting {
-		if end, went, ok, err := store.LastHand(s.db, sitting.ID); err != nil {
+		hand, found, err := store.LatestInSession(s.db, sitting.ID)
+		if err != nil {
 			s.fail(w, err)
 			return
-		} else if ok {
-			page.Note = resultNote(end, went, sitting)
+		}
+		if found {
+			page.Last = roundFrom(hand)
 		}
 	}
 	s.render(w, status, s.lobby, page)
+}
+
+func roundFrom(hand store.FinishedHand) *roundHand {
+	view := &roundHand{
+		Stalemate:   hand.Ended == "stalemate",
+		WentOutName: hand.WentOutName,
+	}
+	for _, score := range hand.Scores {
+		view.Scores = append(view.Scores, roundScore{
+			Username:         score.Username,
+			Laid:             score.Laid,
+			Deadwood:         score.Deadwood,
+			Net:              score.Net,
+			StockDraws:       score.StockDraws,
+			DiscardDraws:     score.DiscardDraws,
+			DiscardCards:     score.DiscardCards,
+			PlayableDiscards: score.PlayableDiscards,
+			Turns:            score.Turns,
+		})
+	}
+	if len(view.Scores) == 2 {
+		if view.Scores[0].Net > view.Scores[1].Net {
+			view.Scores[0].Crown = true
+		} else if view.Scores[1].Net > view.Scores[0].Net {
+			view.Scores[1].Crown = true
+		}
+	}
+	return view
 }
 
 func (s *Server) seatTotals(sitting store.Sitting) (session, lifetime [2]int) {
@@ -821,10 +914,15 @@ func record(db *sql.DB, sitting store.Sitting, snap game.Snapshot, result game.H
 	var scores [2]store.ScoreRow
 	for seat := 0; seat < 2; seat++ {
 		scores[seat] = store.ScoreRow{
-			PlayerID: playerID(sitting, game.Seat(seat)),
-			Laid:     result.Scores[seat].Laid,
-			Deadwood: result.Scores[seat].Deadwood,
-			Net:      result.Scores[seat].Net,
+			PlayerID:         playerID(sitting, game.Seat(seat)),
+			Laid:             result.Scores[seat].Laid,
+			Deadwood:         result.Scores[seat].Deadwood,
+			Net:              result.Scores[seat].Net,
+			StockDraws:       snap.Stats[seat].StockDraws,
+			DiscardDraws:     snap.Stats[seat].DiscardDraws,
+			DiscardCards:     snap.Stats[seat].DiscardCards,
+			PlayableDiscards: snap.Stats[seat].PlayableDiscards,
+			Turns:            snap.Stats[seat].Turns,
 		}
 	}
 	return store.RecordResult(db, sitting.ID, playerID(sitting, snap.Dealer), result.End, went, scores)
@@ -846,17 +944,6 @@ func playerID(sitting store.Sitting, seat game.Seat) int64 {
 		return sitting.Seat1
 	}
 	return sitting.Seat0
-}
-
-func resultNote(end string, wentOut int64, sitting store.Sitting) string {
-	if end == "stalemate" {
-		return "The last hand was a stalemate."
-	}
-	name := sitting.Seat0Name
-	if wentOut == sitting.Seat1 {
-		name = sitting.Seat1Name
-	}
-	return name + " went out."
 }
 
 func parseCards(values []string) ([]game.Card, error) {

@@ -70,10 +70,16 @@ type historyHand struct {
 }
 
 type historyScore struct {
-	Username string
-	Laid     int
-	Deadwood int
-	Net      int
+	Username         string
+	Laid             int
+	Deadwood         int
+	Net              int
+	StockDraws       int
+	DiscardDraws     int
+	DiscardCards     int
+	PlayableDiscards int
+	Turns            int
+	Crown            bool
 }
 
 func (s *Server) showAdmin(w http.ResponseWriter, r *http.Request) {
@@ -296,11 +302,23 @@ func (s *Server) writeHistory(w http.ResponseWriter, player auth.Player) {
 			}
 			for _, score := range hand.Scores {
 				item.Scores = append(item.Scores, historyScore{
-					Username: score.Username,
-					Laid:     score.Laid,
-					Deadwood: score.Deadwood,
-					Net:      score.Net,
+					Username:         score.Username,
+					Laid:             score.Laid,
+					Deadwood:         score.Deadwood,
+					Net:              score.Net,
+					StockDraws:       score.StockDraws,
+					DiscardDraws:     score.DiscardDraws,
+					DiscardCards:     score.DiscardCards,
+					PlayableDiscards: score.PlayableDiscards,
+					Turns:            score.Turns,
 				})
+			}
+			if len(item.Scores) == 2 {
+				if item.Scores[0].Net > item.Scores[1].Net {
+					item.Scores[0].Crown = true
+				} else if item.Scores[1].Net > item.Scores[0].Net {
+					item.Scores[1].Crown = true
+				}
 			}
 			view.Hands = append(view.Hands, item)
 		}

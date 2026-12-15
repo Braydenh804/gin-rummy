@@ -76,6 +76,8 @@ func DrawStock(snap *Snapshot) (*HandResult, error) {
 		s.DrawSource = SourceStock
 		s.Obligation = nil
 		s.Phase = PhasePlay
+		s.Stats[s.Turn].StockDraws++
+		s.Undo = nil
 		return nil, nil
 	})
 }
@@ -99,6 +101,9 @@ func DrawTop(snap *Snapshot) (*HandResult, error) {
 		s.DrawSource = SourceDiscard
 		s.Obligation = nil
 		s.Phase = PhasePlay
+		s.Stats[s.Turn].DiscardDraws++
+		s.Stats[s.Turn].DiscardCards++
+		s.Undo = nil
 		return nil, nil
 	})
 }
@@ -136,20 +141,25 @@ func DrawDeep(snap *Snapshot, index int) (*HandResult, error) {
 		s.Obligation = &card
 		s.DrawSource = SourceDiscard
 		s.Phase = PhasePlay
+		s.Stats[s.Turn].DiscardDraws++
+		s.Stats[s.Turn].DiscardCards += len(slice)
+		s.Undo = nil
 		return nil, nil
 	})
 }
 
 // LayNew lays a new set or run from the turn hand. The cards may arrive
 // in any order. A new meld opens the turn player. A lay that would empty
-// the hand is rejected. While an obligation is outstanding and the player
-// has not opened, the meld must include that card or use none of the
-// cards drawn this turn.
-func LayNew(snap *Snapshot, cards []Card) error {
-	_, err := commit(snap, func(s *Snapshot) (*HandResult, error) {
+// the hand is rejected while the stock still has cards. When the stock is
+// empty, that lay ends the turn with no discard. While an obligation is
+// outstanding and the player has not opened, the meld must include that
+// card or use none of the cards drawn this turn.
+func LayNew(snap *Snapshot, cards []Card) (*HandResult, error) {
+	return commit(snap, func(s *Snapshot) (*HandResult, error) {
 		if err := requirePlay(s); err != nil {
 			return nil, err
 		}
+		remember(s, "lay")
 		if len(cards) < 3 || !distinctCards(cards) {
 			return nil, fmt.Errorf("lay new: cards")
 		}
@@ -166,7 +176,8 @@ func LayNew(snap *Snapshot, cards []Card) error {
 				return nil, fmt.Errorf("lay new: opening meld must not use the draw")
 			}
 		}
-		if len(s.Hands[s.Turn]) == len(cards) {
+		empties := len(s.Hands[s.Turn]) == len(cards)
+		if empties && len(s.Stock) > 0 {
 			return nil, fmt.Errorf("lay new: hand would be empty")
 		}
 		next, err := removeCards(s.Hands[s.Turn], cards)
@@ -185,19 +196,22 @@ func LayNew(snap *Snapshot, cards []Card) error {
 		if err := releaseOrKeepObligation(s, cards); err != nil {
 			return nil, err
 		}
+		if empties {
+			return endEmptyLay(s)
+		}
 		return nil, nil
 	})
-	return err
 }
 
 // LayOn adds cards, in order, to an existing meld. Each card must be a
 // legal addition at the moment it is played. A layoff does not open the
 // player. Points go to the player who lays the card.
-func LayOn(snap *Snapshot, meldIndex int, cards []Card) error {
-	_, err := commit(snap, func(s *Snapshot) (*HandResult, error) {
+func LayOn(snap *Snapshot, meldIndex int, cards []Card) (*HandResult, error) {
+	return commit(snap, func(s *Snapshot) (*HandResult, error) {
 		if err := requirePlay(s); err != nil {
 			return nil, err
 		}
+		remember(s, "lay")
 		if !s.Opened[s.Turn] {
 			return nil, fmt.Errorf("lay on: player has not opened")
 		}
@@ -224,7 +238,8 @@ func LayOn(snap *Snapshot, meldIndex int, cards []Card) error {
 				return nil, fmt.Errorf("lay on: illegal addition")
 			}
 		}
-		if len(s.Hands[s.Turn]) == len(cards) {
+		empties := len(s.Hands[s.Turn]) == len(cards)
+		if empties && len(s.Stock) > 0 {
 			return nil, fmt.Errorf("lay on: hand would be empty")
 		}
 		next, err := removeCards(s.Hands[s.Turn], cards)
@@ -238,9 +253,26 @@ func LayOn(snap *Snapshot, meldIndex int, cards []Card) error {
 		if err := releaseOrKeepObligation(s, cards); err != nil {
 			return nil, err
 		}
+		if empties {
+			return endEmptyLay(s)
+		}
 		return nil, nil
 	})
-	return err
+}
+
+// endEmptyLay finishes a lay that used the last cards while the stock is empty.
+// The player does not discard and has not gone out. If the discard pile is
+// also empty, the next player has no card to draw and the hand is a stalemate.
+func endEmptyLay(s *Snapshot) (*HandResult, error) {
+	if len(s.Stock) > 0 || len(s.Hands[s.Turn]) != 0 {
+		return nil, fmt.Errorf("lay: hand would be empty")
+	}
+	s.Stats[s.Turn].Turns++
+	if len(s.Discard) == 0 {
+		return &HandResult{End: endStalemate, Scores: scoreSnapshot(s)}, nil
+	}
+	passTurn(s)
+	return nil, nil
 }
 
 // Discard discards one card from the turn hand and ends the turn.
@@ -259,6 +291,8 @@ func Discard(snap *Snapshot, card Card) (*HandResult, error) {
 		if !containsCard(s.Hands[s.Turn], card) {
 			return nil, fmt.Errorf("discard: card not in hand")
 		}
+		remember(s, "discard")
+		playable := cardCouldBeLaid(s, card)
 		sameCard := s.DrawSource == SourceDiscard && len(s.Drawn) == 1 && card == s.Drawn[0]
 		if sameCard && len(s.Stock) > 0 {
 			return nil, fmt.Errorf("discard: cannot return the top discard while the stock has cards")
@@ -269,6 +303,10 @@ func Discard(snap *Snapshot, card Card) (*HandResult, error) {
 		}
 		s.Hands[s.Turn] = next
 		s.Discard = append(cloneCardsKeep(s.Discard), card)
+		s.Stats[s.Turn].Turns++
+		if playable {
+			s.Stats[s.Turn].PlayableDiscards++
+		}
 		if len(next) == 0 {
 			seat := s.Turn
 			return &HandResult{
@@ -497,6 +535,88 @@ func nextRunCard(run Meld, card Card) (Card, bool) {
 	return cardForPos(card.Suit, next)
 }
 
+// remember keeps the table from before a lay or a discard.
+// The copy has no undo stack of its own. The frames already stored stay
+// on s, under the new one.
+func remember(s *Snapshot, kind string) {
+	src := *s
+	src.Undo = nil
+	s.Undo = append(s.Undo, UndoFrame{By: s.Turn, Kind: kind, Before: cloneSnapshot(src)})
+}
+
+// cardCouldBeLaid reports whether card can be part of a legal lay right now
+// and still leave a card to discard.
+func cardCouldBeLaid(s *Snapshot, card Card) bool {
+	hand := s.Hands[s.Turn]
+	if len(hand) < 2 || !containsCard(hand, card) {
+		return false
+	}
+	if hasNewMeldIncluding(hand, card) {
+		return true
+	}
+	if !s.Opened[s.Turn] {
+		return false
+	}
+	for i := range s.Melds {
+		if runBlocked(s, i, card) {
+			continue
+		}
+		trial := Meld{Kind: s.Melds[i].Kind, Cards: cloneLaid(s.Melds[i].Cards)}
+		if addCardToMeld(&trial, card, s.Turn) == nil {
+			return true
+		}
+	}
+	return false
+}
+
+// Undo reverses the latest lay or discard for seat.
+// A lay undoes only during that player's play step. A discard undoes only
+// while the other player has not drawn. A hand that already ended is left
+// as it is.
+func Undo(snap *Snapshot, seat Seat) error {
+	if snap == nil || !seat.Valid() || len(snap.Undo) == 0 {
+		return fmt.Errorf("undo")
+	}
+	top := snap.Undo[len(snap.Undo)-1]
+	if top.By != seat || !canUndo(*snap, top) {
+		return fmt.Errorf("undo")
+	}
+	restored := cloneSnapshot(top.Before)
+	restored.Undo = cloneUndo(snap.Undo[:len(snap.Undo)-1])
+	if err := restored.Validate(); err != nil {
+		return err
+	}
+	*snap = restored
+	return nil
+}
+
+// UndoOffer is "lay" or "discard" when seat may undo the latest action.
+func (s Snapshot) UndoOffer(seat Seat) string {
+	if !seat.Valid() || len(s.Undo) == 0 {
+		return ""
+	}
+	top := s.Undo[len(s.Undo)-1]
+	if top.By != seat || !canUndo(s, top) {
+		return ""
+	}
+	return top.Kind
+}
+
+func canUndo(s Snapshot, top UndoFrame) bool {
+	switch top.Kind {
+	case "lay":
+		if s.Phase == PhasePlay && s.Turn == top.By {
+			return true
+		}
+		// The lay used the last cards and ended the turn without a discard.
+		return s.Phase == PhaseDraw && s.Turn == top.By.Other() && len(s.Hands[top.By]) == 0
+	case "discard":
+		return s.Phase == PhaseDraw && s.Turn == top.By.Other()
+	default:
+		return false
+	}
+}
+
 // commit mutates a clone and publishes it only when the move is legal.
 func commit(snap *Snapshot, fn func(*Snapshot) (*HandResult, error)) (*HandResult, error) {
 	if snap == nil {
@@ -534,6 +654,20 @@ func cloneSnapshot(s Snapshot) Snapshot {
 		out.RunBlocks = nil
 	} else {
 		out.RunBlocks = append([]RunBlock(nil), s.RunBlocks...)
+	}
+	out.Undo = cloneUndo(s.Undo)
+	return out
+}
+
+func cloneUndo(frames []UndoFrame) []UndoFrame {
+	if len(frames) == 0 {
+		return nil
+	}
+	out := make([]UndoFrame, len(frames))
+	for i, frame := range frames {
+		src := frame.Before
+		src.Undo = nil
+		out[i] = UndoFrame{By: frame.By, Kind: frame.Kind, Before: cloneSnapshot(src)}
 	}
 	return out
 }

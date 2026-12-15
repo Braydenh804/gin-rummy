@@ -91,6 +91,7 @@ func TestSnapshotJSONKeys(t *testing.T) {
 	assertKeys(t, snap, []string{
 		"hands", "stock", "discard", "melds", "dealer", "turn", "phase",
 		"opened", "laidPoints", "prevPass", "obligation", "drawSource", "drawn",
+		"stats",
 	})
 }
 
@@ -153,6 +154,14 @@ func TestZoneKeepsALayoffAsOneCard(t *testing.T) {
 	}
 	if theirs.Singles[0].Cards[0].Card.Suit != Diamonds || theirs.Singles[0].Index != 0 || theirs.Groups[0].CardList() != "clubs:7 clubs:8 clubs:9 clubs:10" {
 		t.Fatal("layoff was folded into a second meld")
+	}
+	high := view.DrawnZone(Seat1, true)
+	faces := high.Faces(high.Groups[0])
+	if len(faces) != 3 || faces[0].Card.Rank != Ten || faces[2].Card.Rank != Eight {
+		t.Fatalf("high-left faces %+v", faces)
+	}
+	if high.Groups[0].CardList() != "clubs:7 clubs:8 clubs:9 clubs:10" {
+		t.Fatal("high-left changed the stored run")
 	}
 }
 

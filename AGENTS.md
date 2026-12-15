@@ -62,7 +62,7 @@ Choose the first dealer of a play session with `crypto/rand` as well.
 
 Confirm these still hold:
 
-- A player goes out only by discarding their last card. A lay that empties the hand is rejected.
+- A player goes out only by discarding their last card. A lay that empties the hand is rejected while the stock still has cards. When the stock is empty, that lay ends the turn without a discard and is not going out. If nothing remains to draw, the hand ends as a stalemate.
 - `A-2-3` and `Q-K-A` are legal. `K-A-2` and `2-A-K` are rejected.
 - A deeper draw that cannot lay the obligation card, and still leave a card to discard, is rejected with the pile unchanged.
 - A player who has not opened may take a deeper card that only fits on the table when they already hold a separate meld of at least 3, and they must lay that meld before the obligation card.
