@@ -117,6 +117,24 @@ body.at-table .logout button {
   color: #fff6e8;
 }
 
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+  min-width: 0;
+}
+
+.brand .suits {
+  margin: 0;
+  font-size: clamp(1.35rem, 3vw, 1.9rem);
+  letter-spacing: 0.14em;
+}
+
+body.at-table .brand .suits {
+  font-size: 1.35rem;
+  letter-spacing: 0.12em;
+}
+
 .suits {
   margin-bottom: 0.15rem;
   letter-spacing: 0.22em;
@@ -770,6 +788,11 @@ button.card.yours.dragging {
 }
 
 @media (max-width: 560px) {
+  body.at-table .banner h1,
+  body.at-table .brand .suits {
+    font-size: 1.1rem;
+  }
+
   .middle {
     grid-template-columns: 1fr;
   }
@@ -872,6 +895,10 @@ label.confirm input {
   gap: 0.5rem;
 }
 
+.import-hand + .import-hand {
+  margin-top: 0.55rem;
+}
+
 fieldset {
   border: 1px solid #e4d3bc;
   border-radius: 0.7rem;
@@ -935,35 +962,101 @@ input {
   color: #6d5642;
 }
 
-@media (max-height: 900px) {
-  body.at-table .card {
-    min-width: 3.25rem;
-    min-height: 4.15rem;
-    padding: 0.18rem 0.25rem 0.22rem;
-  }
+.game-list {
+  display: grid;
+  gap: 0.75rem;
+}
 
-  body.at-table .rank {
-    font-size: 1.05rem;
-  }
+.game-card {
+  display: grid;
+  gap: 0.4rem;
+  padding: 0.85rem 0.95rem;
+  border-radius: 0.9rem;
+  background: var(--cream);
+}
 
-  body.at-table .mark {
-    font-size: 1.1rem;
-  }
+.game-card h2 {
+  font-size: 1.35rem;
+}
 
-  body.at-table .stock-back {
-    width: 3.4rem;
-    height: 4.6rem;
-  }
+.choice button {
+  width: 100%;
+  text-align: left;
+  white-space: normal;
+}
 
-  body.at-table .back-stack {
-    width: 4rem;
-    height: 4.2rem;
-  }
+.choice button[aria-pressed="true"] {
+  outline: 3px solid var(--felt);
+  outline-offset: 2px;
+}
 
-  body.at-table .felt {
-    gap: 0.3rem;
-    padding: 0.4rem 0.55rem;
-  }
+.ready-line {
+  font-weight: 700;
+}
+
+body.at-table {
+  --card-scale: 1;
+}
+
+body.at-table .felt {
+  gap: calc(0.45rem * var(--card-scale));
+}
+
+body.at-table .felt .card,
+body.at-table .felt button.card.pile.top {
+  min-width: calc(4.9rem * var(--card-scale));
+  min-height: calc(6.3rem * var(--card-scale));
+  padding: calc(0.38rem * var(--card-scale)) calc(0.42rem * var(--card-scale)) calc(0.48rem * var(--card-scale));
+}
+
+body.at-table .felt button.card.pile.top {
+  min-width: calc(5.25rem * var(--card-scale));
+  min-height: calc(6.75rem * var(--card-scale));
+}
+
+body.at-table .felt .rank {
+  font-size: calc(1.5rem * var(--card-scale));
+}
+
+body.at-table .felt .mark {
+  font-size: calc(1.65rem * var(--card-scale));
+}
+
+body.at-table .felt .suit-name {
+  font-size: calc(0.74rem * var(--card-scale));
+}
+
+body.at-table .felt .laid {
+  width: calc(6.2rem * var(--card-scale));
+}
+
+body.at-table .felt .stock-back {
+  width: calc(4.7rem * var(--card-scale));
+  height: calc(6.2rem * var(--card-scale));
+}
+
+body.at-table .felt .back-stack {
+  width: calc(5.6rem * var(--card-scale));
+  height: calc(6rem * var(--card-scale));
+}
+
+body.at-table .felt .back-stack span {
+  width: calc(3.7rem * var(--card-scale));
+  height: calc(5.1rem * var(--card-scale));
+}
+
+body.at-table .felt .back-stack span:nth-child(1) {
+  top: calc(0.5rem * var(--card-scale));
+}
+
+body.at-table .felt .back-stack span:nth-child(2) {
+  left: calc(0.7rem * var(--card-scale));
+  top: calc(0.25rem * var(--card-scale));
+}
+
+body.at-table .felt .back-stack span:nth-child(3) {
+  left: calc(1.35rem * var(--card-scale));
+  top: 0;
 }
 
 @media (prefers-reduced-motion: reduce) {

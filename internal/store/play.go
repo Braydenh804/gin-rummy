@@ -16,6 +16,8 @@ var (
 	ErrScore = errors.New("laid points and deadwood must be zero or more")
 	// ErrHandPlayers means the scores are not for the two players in that hand.
 	ErrHandPlayers = errors.New("those players are not in that hand")
+	// ErrNotInPerson means the sitting was not entered from the history page.
+	ErrNotInPerson = errors.New("not an in-person sitting")
 )
 
 // Player is an account row. The lower id sits in seat 0 for a sitting.
@@ -291,6 +293,7 @@ type SittingHistory struct {
 	Seat1Name  string
 	Seat0Total int
 	Seat1Total int
+	InPerson   bool
 	Hands      []FinishedHand
 }
 
@@ -310,7 +313,7 @@ func LiveExists(db *sql.DB) (bool, error) {
 	return n == 1, nil
 }
 
-// History returns every sitting that has a finished hand, newest sitting first.
+// History returns every sitting that has a finished hand, latest start first.
 // It does not read the live snapshot.
 func History(db *sql.DB) ([]SittingHistory, error) {
 	sittings, err := loadHistorySittings(db)
@@ -346,16 +349,121 @@ func History(db *sql.DB) ([]SittingHistory, error) {
 	return sittings, nil
 }
 
-// LatestHand returns the newest completed hand.
+// LatestHand returns the newest completed hand from a sitting played at the table.
+// A sitting entered on the history page is not that hand.
 func LatestHand(db *sql.DB) (FinishedHand, bool, error) {
 	sittings, err := History(db)
 	if err != nil {
 		return FinishedHand{}, false, err
 	}
-	if len(sittings) == 0 || len(sittings[0].Hands) == 0 {
-		return FinishedHand{}, false, nil
+	for _, sitting := range sittings {
+		if sitting.InPerson || len(sitting.Hands) == 0 {
+			continue
+		}
+		return sitting.Hands[0], true, nil
 	}
-	return sittings[0].Hands[0], true, nil
+	return FinishedHand{}, false, nil
+}
+
+// ImportInPerson stores a closed sitting from in-person play.
+// when is the sitting's date. nets are seat 0 then seat 1 for each hand, in play order.
+// The nets are hand scores. They do not change either player's opening balance.
+func ImportInPerson(db *sql.DB, seat0, seat1 int64, when time.Time, nets [][2]int) (int64, error) {
+	if seat0 == 0 || seat1 == 0 || seat0 == seat1 || when.IsZero() || len(nets) == 0 {
+		return 0, fmt.Errorf("import")
+	}
+	stamp := when.UTC().Format(time.RFC3339)
+	tx, err := db.Begin()
+	if err != nil {
+		return 0, err
+	}
+	defer tx.Rollback()
+	res, err := tx.Exec(`
+		INSERT INTO play_sessions (started_at, ended_at, seat0_player_id, seat1_player_id, in_person)
+		VALUES (?, ?, ?, ?, 1)`,
+		stamp, stamp, seat0, seat1,
+	)
+	if err != nil {
+		return 0, err
+	}
+	sessionID, err := res.LastInsertId()
+	if err != nil {
+		return 0, err
+	}
+	for _, pair := range nets {
+		hand, err := tx.Exec(`
+			INSERT INTO hands (play_session_id, ended, went_out_player_id, dealer_player_id, finished_at)
+			VALUES (?, 'stalemate', NULL, ?, ?)`,
+			sessionID, seat0, stamp,
+		)
+		if err != nil {
+			return 0, err
+		}
+		handID, err := hand.LastInsertId()
+		if err != nil {
+			return 0, err
+		}
+		scores := [2]struct {
+			player int64
+			net    int
+		}{
+			{seat0, pair[0]},
+			{seat1, pair[1]},
+		}
+		for _, score := range scores {
+			laid, deadwood := splitNet(score.net)
+			if _, err := tx.Exec(`
+				INSERT INTO hand_scores (
+					hand_id, player_id, laid_points, deadwood, net,
+					stock_draws, discard_draws, discard_cards, playable_discards, turns)
+				VALUES (?, ?, ?, ?, ?, 0, 0, 0, 0, 0)`,
+				handID, score.player, laid, deadwood, score.net,
+			); err != nil {
+				return 0, err
+			}
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return 0, err
+	}
+	return sessionID, nil
+}
+
+// RemoveInPerson deletes a sitting that was entered on the history page.
+// A sitting played at the table is left as it is.
+func RemoveInPerson(db *sql.DB, sessionID int64) error {
+	tx, err := db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	var inPerson int
+	err = tx.QueryRow(`SELECT in_person FROM play_sessions WHERE id = ?`, sessionID).Scan(&inPerson)
+	if errors.Is(err, sql.ErrNoRows) || (err == nil && inPerson == 0) {
+		return ErrNotInPerson
+	}
+	if err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`
+		DELETE FROM hand_scores
+		WHERE hand_id IN (SELECT id FROM hands WHERE play_session_id = ?)`, sessionID); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`DELETE FROM hands WHERE play_session_id = ?`, sessionID); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`DELETE FROM play_sessions WHERE id = ? AND in_person = 1`, sessionID); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func splitNet(net int) (laid, deadwood int) {
+	if net >= 0 {
+		return net, 0
+	}
+	return 0, -net
 }
 
 // LatestInSession returns the newest completed hand in one sitting.
@@ -391,7 +499,11 @@ func UpdateLatestScores(db *sql.DB, handID int64, scores [2]ScoreRow) error {
 	defer tx.Rollback()
 
 	var latest int64
-	if err := tx.QueryRow(`SELECT COALESCE(MAX(id), 0) FROM hands`).Scan(&latest); err != nil {
+	if err := tx.QueryRow(`
+		SELECT COALESCE(MAX(h.id), 0)
+		FROM hands h
+		JOIN play_sessions p ON p.id = h.play_session_id
+		WHERE p.in_person = 0`).Scan(&latest); err != nil {
 		return err
 	}
 	if latest == 0 {
@@ -448,12 +560,12 @@ func UpdateLatestScores(db *sql.DB, handID int64, scores [2]ScoreRow) error {
 
 func loadHistorySittings(db *sql.DB) ([]SittingHistory, error) {
 	rows, err := db.Query(`
-		SELECT p.id, p.started_at, p.ended_at, p.seat0_player_id, p.seat1_player_id, a.username, b.username
+		SELECT p.id, p.started_at, p.ended_at, p.seat0_player_id, p.seat1_player_id, p.in_person, a.username, b.username
 		FROM play_sessions p
 		JOIN players a ON a.id = p.seat0_player_id
 		JOIN players b ON b.id = p.seat1_player_id
 		WHERE EXISTS (SELECT 1 FROM hands h WHERE h.play_session_id = p.id)
-		ORDER BY p.id DESC`)
+		ORDER BY p.started_at DESC, p.id DESC`)
 	if err != nil {
 		return nil, err
 	}
@@ -462,12 +574,14 @@ func loadHistorySittings(db *sql.DB) ([]SittingHistory, error) {
 	for rows.Next() {
 		var sitting SittingHistory
 		var ended sql.NullString
+		var inPerson int
 		if err := rows.Scan(
 			&sitting.ID, &sitting.StartedAt, &ended,
-			&sitting.Seat0, &sitting.Seat1, &sitting.Seat0Name, &sitting.Seat1Name,
+			&sitting.Seat0, &sitting.Seat1, &inPerson, &sitting.Seat0Name, &sitting.Seat1Name,
 		); err != nil {
 			return nil, err
 		}
+		sitting.InPerson = inPerson == 1
 		if ended.Valid {
 			sitting.EndedAt = ended.String
 		} else {

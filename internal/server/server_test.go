@@ -44,17 +44,14 @@ func TestTwoBrowsersHideSecretCards(t *testing.T) {
 	bea := signup(t, client, ts.URL, "bea", "password2")
 	cookies := [2]*http.Cookie{ada, bea}
 
+	seatTable(t, client, db, ts.URL, ada, bea, "ada")
 	conn := openEvents(t, ts.URL, ada)
-	if res := post(t, client, ts.URL+"/deal", ada, nil); res.StatusCode != http.StatusSeeOther {
-		t.Fatalf("deal status %d %s", res.StatusCode, readBody(t, res))
-	}
+	readyUp(t, client, ts.URL, ada, bea)
 
-	payload, ok := readSocket(t, conn, 5*time.Second)
-	if !ok {
-		t.Fatal("socket had no table message")
-	}
+	payload := readTableEvent(t, conn, 5*time.Second)
 
 	sessionID, snap := loadSnap(t, db)
+	secretStock := append([]game.Card(nil), snap.Stock...)
 	if snap.Turn != snap.Dealer.Other() {
 		t.Fatalf("leader %d dealer %d", snap.Turn, snap.Dealer)
 	}
@@ -144,17 +141,33 @@ func TestTwoBrowsersHideSecretCards(t *testing.T) {
 	if beaNet != -dead {
 		t.Fatalf("bea net %d want %d", beaNet, -dead)
 	}
-	lobby := get(t, client, ts.URL+"/", bea)
-	if !strings.Contains(lobby, "ada went out.") {
-		t.Fatalf("lobby missing the result: %s", lobby)
-	}
-	if !strings.Contains(lobby, ">"+strconv.Itoa(beaNet)+"<") {
-		t.Fatalf("lobby missing bea's net %d", beaNet)
+	for _, cookie := range cookies {
+		summary := get(t, client, ts.URL+"/", cookie)
+		if !strings.Contains(summary, "ada went out.") {
+			t.Fatalf("summary missing the result: %s", summary)
+		}
+		if !strings.Contains(summary, ">"+strconv.Itoa(beaNet)+"<") {
+			t.Fatalf("summary missing bea's net %d", beaNet)
+		}
+		if !strings.Contains(summary, "deals.") || !strings.Contains(summary, "goes first.") || !strings.Contains(summary, "Ready for the next hand") {
+			t.Fatalf("summary missing the next deal: %s", summary)
+		}
+		if strings.Contains(summary, `action="/deal"`) || strings.Contains(summary, "Deal a hand") || strings.Contains(summary, "Deal the next hand") {
+			t.Fatalf("summary offered an immediate deal: %s", summary)
+		}
+		assertHidden(t, summary, otherHand)
+		assertHidden(t, summary, secretStock)
+		assertHidden(t, summary, []game.Card{keep})
 	}
 
-	if res = post(t, client, ts.URL+"/deal", bea, nil); res.StatusCode != http.StatusSeeOther {
-		t.Fatalf("second deal %d %s", res.StatusCode, readBody(t, res))
+	if res = post(t, client, ts.URL+"/table/ready", ada, nil); res.StatusCode != http.StatusSeeOther {
+		t.Fatalf("one ready %d %s", res.StatusCode, readBody(t, res))
 	}
+	res.Body.Close()
+	if _, _, live, err := store.LoadLive(db); err != nil || live {
+		t.Fatal("one ready dealt the next hand")
+	}
+	readyUp(t, client, ts.URL, bea)
 	_, next := loadSnap(t, db)
 	if next.Dealer == firstDealer {
 		t.Fatal("dealer did not alternate")
@@ -171,11 +184,7 @@ func TestArrangeOrdersHandWithoutBroadcast(t *testing.T) {
 	}}
 	ada := signup(t, client, ts.URL, "ada", "password1")
 	bea := signup(t, client, ts.URL, "bea", "password2")
-	if res := post(t, client, ts.URL+"/deal", ada, nil); res.StatusCode != http.StatusSeeOther {
-		t.Fatalf("deal status %d %s", res.StatusCode, readBody(t, res))
-	} else {
-		res.Body.Close()
-	}
+	beginHand(t, client, db, ts.URL, ada, bea, "ada")
 
 	_, snap := loadSnap(t, db)
 	cookies := [2]*http.Cookie{ada, bea}
@@ -295,11 +304,7 @@ func TestAdminAndHistory(t *testing.T) {
 		assertLoginRedirect(t, res)
 	}
 
-	if res := post(t, client, ts.URL+"/deal", ada, nil); res.StatusCode != http.StatusSeeOther {
-		t.Fatalf("deal %d %s", res.StatusCode, readBody(t, res))
-	} else {
-		res.Body.Close()
-	}
+	beginHand(t, client, db, ts.URL, ada, bea, "Brayden")
 	_, snap := loadSnap(t, db)
 	adminPage := get(t, client, ts.URL+"/admin", ada)
 	if !strings.Contains(adminPage, "Throw this hand away") || !strings.Contains(adminPage, `href="/history"`) {
@@ -378,11 +383,7 @@ func TestAdminAndHistory(t *testing.T) {
 		t.Fatalf("hands %d", hands)
 	}
 
-	if res = post(t, client, ts.URL+"/deal", bea, nil); res.StatusCode != http.StatusSeeOther {
-		t.Fatalf("second deal %d %s", res.StatusCode, readBody(t, res))
-	} else {
-		res.Body.Close()
-	}
+	readyUp(t, client, ts.URL, ada, bea)
 	_, discarded := loadSnap(t, db)
 	res = post(t, client, ts.URL+"/admin/reset", bea, url.Values{"confirm": {"yes"}})
 	if res.StatusCode != http.StatusForbidden {
@@ -612,6 +613,127 @@ func newTestServer(t *testing.T) (*httptest.Server, *sql.DB) {
 	return ts, db
 }
 
+func TestChooseDealerAndSharedStart(t *testing.T) {
+	ts, db := newTestServer(t)
+	client := &http.Client{CheckRedirect: func(req *http.Request, via []*http.Request) error {
+		return http.ErrUseLastResponse
+	}}
+	ada := signup(t, client, ts.URL, "ada", "password1")
+	bea := signup(t, client, ts.URL, "bea", "password2")
+
+	picker := get(t, client, ts.URL+"/", ada)
+	if !strings.Contains(picker, "Start a table") || !strings.Contains(picker, "House Rummy") || strings.Contains(picker, "Deal a hand") {
+		t.Fatalf("picker: %s", picker)
+	}
+	res := post(t, client, ts.URL+"/table/start", ada, url.Values{"game": {"gin"}})
+	if res.StatusCode != http.StatusUnprocessableEntity || !strings.Contains(readBody(t, res), "That game is not available.") {
+		t.Fatalf("unknown game %d", res.StatusCode)
+	}
+	if _, ok, err := store.OpenTable(db); err != nil || ok {
+		t.Fatal("unknown game opened a table")
+	}
+
+	res = post(t, client, ts.URL+"/table/start", ada, url.Values{"game": {"house_rummy"}})
+	if res.StatusCode != http.StatusSeeOther {
+		t.Fatalf("start %d %s", res.StatusCode, readBody(t, res))
+	}
+	res.Body.Close()
+	waiting := get(t, client, ts.URL+"/", bea)
+	if !strings.Contains(waiting, "ada is waiting.") || !strings.Contains(waiting, ">Join<") {
+		t.Fatalf("join page: %s", waiting)
+	}
+	host := get(t, client, ts.URL+"/", ada)
+	if !strings.Contains(host, "Waiting for someone to join.") {
+		t.Fatalf("host page: %s", host)
+	}
+	res = post(t, client, ts.URL+"/table/leave", ada, nil)
+	if res.StatusCode != http.StatusSeeOther {
+		t.Fatalf("leave %d %s", res.StatusCode, readBody(t, res))
+	}
+	res.Body.Close()
+	if _, ok, err := store.OpenTable(db); err != nil || ok {
+		t.Fatal("leave left the table open")
+	}
+	if left := get(t, client, ts.URL+"/", bea); !strings.Contains(left, "Start a table") || strings.Contains(left, "ada is waiting.") {
+		t.Fatalf("after leave: %s", left)
+	}
+
+	res = post(t, client, ts.URL+"/table/start", ada, url.Values{"game": {"house_rummy"}})
+	if res.StatusCode != http.StatusSeeOther {
+		t.Fatalf("start again %d %s", res.StatusCode, readBody(t, res))
+	}
+	res.Body.Close()
+	res = post(t, client, ts.URL+"/table/join", bea, nil)
+	if res.StatusCode != http.StatusSeeOther {
+		t.Fatalf("join %d %s", res.StatusCode, readBody(t, res))
+	}
+	res.Body.Close()
+	seated := get(t, client, ts.URL+"/", ada)
+	if !strings.Contains(seated, "ada deals. bea goes first.") || !strings.Contains(seated, "bea deals. ada goes first.") {
+		t.Fatalf("dealer choices: %s", seated)
+	}
+	res = post(t, client, ts.URL+"/table/ready", ada, nil)
+	if res.StatusCode != http.StatusUnprocessableEntity || !strings.Contains(readBody(t, res), "Choose who deals before you ready up.") {
+		t.Fatalf("ready before dealer %d", res.StatusCode)
+	}
+	if _, _, live, err := store.LoadLive(db); err != nil || live {
+		t.Fatal("early ready dealt")
+	}
+
+	adaID := playerIDByName(t, db, "ada")
+	beaID := playerIDByName(t, db, "bea")
+	res = post(t, client, ts.URL+"/table/dealer", ada, url.Values{"dealer": {strconv.FormatInt(adaID, 10)}})
+	if res.StatusCode != http.StatusSeeOther {
+		t.Fatalf("dealer %d %s", res.StatusCode, readBody(t, res))
+	}
+	res.Body.Close()
+	res = post(t, client, ts.URL+"/table/ready", ada, nil)
+	if res.StatusCode != http.StatusSeeOther {
+		t.Fatalf("ready %d %s", res.StatusCode, readBody(t, res))
+	}
+	res.Body.Close()
+	readyPage := get(t, client, ts.URL+"/", ada)
+	if !strings.Contains(readyPage, "Not ready") || !strings.Contains(readyPage, "You are ready.") {
+		t.Fatalf("ready page: %s", readyPage)
+	}
+	res = post(t, client, ts.URL+"/table/dealer", bea, url.Values{"dealer": {strconv.FormatInt(beaID, 10)}})
+	if res.StatusCode != http.StatusSeeOther {
+		t.Fatalf("change dealer %d %s", res.StatusCode, readBody(t, res))
+	}
+	res.Body.Close()
+	cleared := get(t, client, ts.URL+"/", ada)
+	if strings.Contains(cleared, "Not ready") || strings.Contains(cleared, "You are ready.") {
+		t.Fatalf("dealer change left ada ready: %s", cleared)
+	}
+	if !strings.Contains(cleared, "bea deals. ada goes first.") {
+		t.Fatalf("chosen dealer: %s", cleared)
+	}
+	res = post(t, client, ts.URL+"/table/ready", bea, nil)
+	if res.StatusCode != http.StatusSeeOther {
+		t.Fatalf("bea ready %d %s", res.StatusCode, readBody(t, res))
+	}
+	res.Body.Close()
+	if _, _, live, err := store.LoadLive(db); err != nil || live {
+		t.Fatal("one ready dealt")
+	}
+	res = post(t, client, ts.URL+"/table/ready", ada, nil)
+	if res.StatusCode != http.StatusSeeOther {
+		t.Fatalf("second ready %d %s", res.StatusCode, readBody(t, res))
+	}
+	res.Body.Close()
+	sitting, ok, err := store.OpenSitting(db)
+	if err != nil || !ok {
+		t.Fatal(err)
+	}
+	_, snap := loadSnap(t, db)
+	if playerID(sitting, snap.Dealer) != beaID {
+		t.Fatalf("dealer seat %d", snap.Dealer)
+	}
+	if snap.Turn != snap.Dealer.Other() {
+		t.Fatal("the dealer took the first turn")
+	}
+}
+
 func signup(t *testing.T, client *http.Client, base, username, password string) *http.Cookie {
 	t.Helper()
 	res := post(t, client, base+"/setup", nil, url.Values{
@@ -629,6 +751,43 @@ func signup(t *testing.T, client *http.Client, base, username, password string) 
 	}
 	t.Fatalf("setup %s did not set a session", username)
 	return nil
+}
+
+func seatTable(t *testing.T, client *http.Client, db *sql.DB, base string, host, guest *http.Cookie, dealerName string) {
+	t.Helper()
+	res := post(t, client, base+"/table/start", host, url.Values{"game": {"house_rummy"}})
+	if res.StatusCode != http.StatusSeeOther {
+		t.Fatalf("start %d %s", res.StatusCode, readBody(t, res))
+	}
+	res.Body.Close()
+	res = post(t, client, base+"/table/join", guest, nil)
+	if res.StatusCode != http.StatusSeeOther {
+		t.Fatalf("join %d %s", res.StatusCode, readBody(t, res))
+	}
+	res.Body.Close()
+	dealerID := playerIDByName(t, db, dealerName)
+	res = post(t, client, base+"/table/dealer", host, url.Values{"dealer": {strconv.FormatInt(dealerID, 10)}})
+	if res.StatusCode != http.StatusSeeOther {
+		t.Fatalf("dealer %d %s", res.StatusCode, readBody(t, res))
+	}
+	res.Body.Close()
+}
+
+func readyUp(t *testing.T, client *http.Client, base string, cookies ...*http.Cookie) {
+	t.Helper()
+	for _, cookie := range cookies {
+		res := post(t, client, base+"/table/ready", cookie, nil)
+		if res.StatusCode != http.StatusSeeOther {
+			t.Fatalf("ready %d %s", res.StatusCode, readBody(t, res))
+		}
+		res.Body.Close()
+	}
+}
+
+func beginHand(t *testing.T, client *http.Client, db *sql.DB, base string, host, guest *http.Cookie, dealerName string) {
+	t.Helper()
+	seatTable(t, client, db, base, host, guest, dealerName)
+	readyUp(t, client, base, host, guest)
 }
 
 func post(t *testing.T, client *http.Client, rawURL string, cookie *http.Cookie, form url.Values) *http.Response {
@@ -799,6 +958,24 @@ func socketHeader(cookie *http.Cookie, origin string) http.Header {
 
 func eventsURL(httpBase string) string {
 	return "ws" + strings.TrimPrefix(httpBase, "http") + "/events"
+}
+
+func readTableEvent(t *testing.T, conn *websocket.Conn, wait time.Duration) string {
+	t.Helper()
+	deadline := time.Now().Add(wait)
+	for {
+		remain := time.Until(deadline)
+		if remain <= 0 {
+			t.Fatal("socket had no table message")
+		}
+		payload, ok := readSocket(t, conn, remain)
+		if !ok {
+			t.Fatal("socket had no table message")
+		}
+		if strings.Contains(payload, `"yourHand"`) {
+			return payload
+		}
+	}
 }
 
 func readSocket(t *testing.T, conn *websocket.Conn, wait time.Duration) (string, bool) {

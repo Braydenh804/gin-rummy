@@ -29,26 +29,64 @@
       {{end}}
     </section>
 
+    {{if and .Seat0Name .Seat1Name}}
+    <section class="panel" aria-label="Add an in-person sitting">
+      <h2>Add an in-person sitting</h2>
+      <p class="note">Each hand score is added to that player's lifetime total.</p>
+      {{if .Error}}<p class="error" role="alert">{{.Error}}</p>{{end}}
+      <form method="POST" action="/history/import" class="stack" id="in-person">
+        <label>Date <input type="date" name="date" required></label>
+        <div id="in-person-hands">
+          <div class="score-pair import-hand">
+            <label>{{.Seat0Name}} <input type="number" name="score0" required inputmode="numeric"></label>
+            <label>{{.Seat1Name}} <input type="number" name="score1" required inputmode="numeric"></label>
+          </div>
+        </div>
+        <div class="actions">
+          <button type="button" id="add-hand">Add another hand</button>
+          <button type="submit">Save sitting</button>
+        </div>
+      </form>
+    </section>
+    {{end}}
+
     {{if .Sittings}}
       {{range .Sittings}}
-      <section class="panel wide" aria-label="Sitting started {{.Started}}">
-        <h2>Started {{.Started}}</h2>
-        {{if .Open}}
-          <p class="note">This sitting is still open.</p>
+      <section class="panel wide" aria-label="{{if .InPerson}}In person {{.Started}}{{else}}Sitting started {{.Started}}{{end}}">
+        {{if .InPerson}}
+          <h2>In person · {{.Started}}</h2>
         {{else}}
-          <p class="note">Ended {{.Ended}}.</p>
+          <h2>Started {{.Started}}</h2>
+          {{if .Open}}
+            <p class="note">This sitting is still open.</p>
+          {{else}}
+            <p class="note">Ended {{.Ended}}.</p>
+          {{end}}
         {{end}}
         <p class="score-line"><span class="score-label">{{.Seat0Name}}</span> <strong class="session-total">{{.Seat0Total}}</strong></p>
         <p class="score-line"><span class="score-label">{{.Seat1Name}}</span> <strong class="session-total">{{.Seat1Total}}</strong></p>
+        {{$inPerson := .InPerson}}
         {{range .Hands}}
         <article class="hand-record">
-          <h3>{{.Finished}}</h3>
-          <p>{{if .Stalemate}}Stalemate.{{else}}{{.WentOutName}} went out.{{end}} Dealt by {{.DealerName}}.</p>
-          {{range .Scores}}
-          <p class="score-line">{{if .Crown}}<span class="crown" aria-label="Most points">👑</span> {{end}}<span class="score-label">{{.Username}}</span> laid {{.Laid}}, deadwood {{.Deadwood}}, score <strong>{{.Net}}</strong></p>
-          <p class="stat-line">{{.StockDraws}} from the deck, {{.DiscardDraws}} from the discard ({{.DiscardCards}} cards), {{.PlayableDiscards}} playable discarded, {{.Turns}} turns.</p>
+          {{if $inPerson}}
+            {{range .Scores}}
+            <p class="score-line">{{if .Crown}}<span class="crown" aria-label="Most points">👑</span> {{end}}<span class="score-label">{{.Username}}</span> score <strong>{{.Net}}</strong></p>
+            {{end}}
+          {{else}}
+            <h3>{{.Finished}}</h3>
+            <p>{{if .Stalemate}}Stalemate.{{else}}{{.WentOutName}} went out.{{end}} Dealt by {{.DealerName}}.</p>
+            {{range .Scores}}
+            <p class="score-line">{{if .Crown}}<span class="crown" aria-label="Most points">👑</span> {{end}}<span class="score-label">{{.Username}}</span> laid {{.Laid}}, deadwood {{.Deadwood}}, score <strong>{{.Net}}</strong></p>
+            <p class="stat-line">{{.StockDraws}} from the deck, {{.DiscardDraws}} from the discard ({{.DiscardCards}} cards), {{.PlayableDiscards}} playable discarded, {{.Turns}} turns.</p>
+            {{end}}
           {{end}}
         </article>
+        {{end}}
+        {{if .InPerson}}
+          <form method="POST" action="/history/remove">
+            <input type="hidden" name="sitting" value="{{.ID}}">
+            <button type="submit" onclick="return confirm('Remove this in-person sitting?')">Remove this sitting</button>
+          </form>
         {{end}}
       </section>
       {{end}}
@@ -58,6 +96,23 @@
       </section>
     {{end}}
   </div>
+  <script>
+    (function () {
+      var add = document.getElementById("add-hand");
+      var box = document.getElementById("in-person-hands");
+      if (!add || !box) {
+        return;
+      }
+      add.addEventListener("click", function () {
+        var row = box.firstElementChild.cloneNode(true);
+        var inputs = row.querySelectorAll("input");
+        for (var i = 0; i < inputs.length; i++) {
+          inputs[i].value = "";
+        }
+        box.appendChild(row);
+      });
+    })();
+  </script>
   <script src="refresh.js"></script>
 </body>
 </html>

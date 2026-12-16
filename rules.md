@@ -90,7 +90,7 @@ Before you have opened, the only legal lay is a new set or run of at least 3 fro
 
 After you have opened, you may also add fitting cards to melds already on the table, yours or the other player's. The player who lays a card is the one who scores it, including a card added to the other player's meld.
 
-A card added to a set must match the rank, and the set must have fewer than 4 cards. A card added to a run must match the suit and extend one end by exactly one rank, using the ace rule above. Each added card has to be legal at the moment it is played.
+A card added to a set must match the rank, and the set must have fewer than 4 cards. A card added to a run must match the suit and extend one end by exactly one rank, using the ace rule above. Each added card has to be legal at the moment it is played. Several cards added to one meld in the same lay are legal when some order makes each of them a legal addition at that moment. The cards do not have to arrive in that order.
 
 ### Choosing a set or a run
 
@@ -161,7 +161,9 @@ You may undo your latest lay while it is still your play step. A lay is a new se
 
 You may undo your latest discard until the other player draws. The card returns to your hand and it is your play step again. That includes a pass that did not end the hand. A lay that used the last cards in your hand, because the stock was empty, may also be undone until the other player draws.
 
-A draw cannot be undone. A discard that ended the hand, whether you went out or the second pass made a stalemate, cannot be undone. The other player cannot undo your lay or your discard.
+You may undo a draw from the discard pile, either the top card or a deeper slice, while that draw is still the latest action of your turn. No lay from the turn is still on the table, and you have not discarded. Undo puts those cards back on the pile, in the order they had, and returns the turn to the draw step. If you undo every lay from the turn, the draw can be undone again. A draw from the stock cannot be undone.
+
+A discard that ended the hand, whether you went out or the second pass made a stalemate, cannot be undone. The other player cannot undo your lay, your discard, or your draw.
 
 ## Conventions
 
@@ -171,15 +173,17 @@ These are engine defaults. They are not house rules that were spelled out separa
 
 After the 10-card deal, turn the next stock card face up. That card starts the discard pile. The rest of the deck is the stock.
 
-The dealer alternates each hand. The other player takes the first turn of the hand. The first dealer of a play session is chosen at random, with the same shuffle standard as the deck (`crypto/rand`, as required in AGENTS.md).
+The players choose the first dealer before the first hand of a play session. Later hands alternate the dealer. The player who does not deal takes the first turn of the hand.
 
 ### Lifetime totals
 
 The lifetime total is that player's opening balance plus the sum of that player's hand nets from every stored hand. The opening balance is the score from play before those hands were stored. It is not a hand, it is not listed in the history, and it is not part of a sitting total. A sitting total is only the sum of hand nets in that sitting.
 
+An imported in-person sitting is stored as hands and listed in history. Each hand has a score for each player and a date for the sitting. Those nets are part of the lifetime total. They do not change the opening balance, and they are not part of the open table sitting.
+
 ### The pass
 
-Taking the top discard and discarding that same card is legal only when the stock is already empty. That is the pass defined above. While the stock still has cards, that discard is illegal. Cards that arrived above an obligation card may still be discarded on that turn if they are still in hand.
+Taking the top discard and discarding that same card is a pass only when the stock is already empty. While the stock still has cards, discarding that same card is an ordinary discard: it ends the turn and clears the consecutive-pass count. It is not a pass. The obligation card from a deeper draw still has to be laid and cannot be that discard. Cards that arrived above an obligation card may still be discarded on that turn if they are still in hand. A card just taken from the stock may be discarded.
 
 ### Shape of melds
 

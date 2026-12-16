@@ -113,8 +113,9 @@ type RunBlock struct {
 // cards that cannot be added to one run for the rest of the hand, after
 // a player laid the previous rank on a set instead of that run.
 // Stats count draws, playable discards, and completed turns for the hand.
-// Undo is the lays and the discard that can still be reversed. Each frame
-// holds the snapshot from before that action, without its own undo stack.
+// Undo is the lays, the discard, and a discard-pile draw that can still
+// be reversed. Each frame holds the snapshot from before that action,
+// without its own undo stack.
 //
 // This shape is the foundation contract. Add a field only on
 // cursor/game-foundation, and only when rules.md requires it.
@@ -150,8 +151,8 @@ type SeatStats struct {
 	Turns            int `json:"turns"`
 }
 
-// UndoFrame is one lay or discard that can still be reversed.
-// Kind is "lay" or "discard". Before is the table before that action.
+// UndoFrame is one lay, discard, or discard-pile draw that can still be reversed.
+// Kind is "lay", "discard", or "draw". Before is the table before that action.
 type UndoFrame struct {
 	By     Seat     `json:"by"`
 	Kind   string   `json:"kind"`
@@ -225,7 +226,7 @@ func (s Snapshot) Validate() error {
 		}
 	}
 	for _, frame := range s.Undo {
-		if !frame.By.Valid() || (frame.Kind != "lay" && frame.Kind != "discard") {
+		if !frame.By.Valid() || (frame.Kind != "lay" && frame.Kind != "discard" && frame.Kind != "draw") {
 			return fmt.Errorf("snapshot: undo")
 		}
 	}

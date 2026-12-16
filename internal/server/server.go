@@ -2,13 +2,11 @@ package server
 
 import (
 	"context"
-	"crypto/rand"
 	"database/sql"
 	"encoding/json"
 	"fmt"
 	"html/template"
 	"log"
-	"math/big"
 	"net"
 	"net/http"
 	"net/url"
@@ -36,6 +34,7 @@ type Server struct {
 	login    *template.Template
 	setup    *template.Template
 	lobby    *template.Template
+	summary  *template.Template
 	wait     *template.Template
 	admin    *template.Template
 	history  *template.Template
@@ -52,20 +51,6 @@ type tablePage struct {
 	ThemName string
 	Admin    bool
 	UndoKind string
-}
-
-type lobbyPage struct {
-	YouName       string
-	ThemName      string
-	YourSession   int
-	TheirSession  int
-	YourLifetime  int
-	TheirLifetime int
-	HasSitting    bool
-	Note          string
-	Error         string
-	Admin         bool
-	Last          *roundHand
 }
 
 type roundHand struct {
@@ -118,6 +103,9 @@ func New(db *sql.DB, webRoot string) (*Server, error) {
 	if s.lobby, err = template.ParseFiles(filepath.Join(webRoot, "lobby.html")); err != nil {
 		return nil, err
 	}
+	if s.summary, err = template.ParseFiles(filepath.Join(webRoot, "summary.html")); err != nil {
+		return nil, err
+	}
 	if s.wait, err = template.ParseFiles(filepath.Join(webRoot, "waiting.html")); err != nil {
 		return nil, err
 	}
@@ -149,13 +137,19 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /login", s.showLogin)
 	s.mux.HandleFunc("POST /login", s.loginPlayer)
 	s.mux.HandleFunc("POST /logout", s.logout)
-	s.mux.HandleFunc("POST /deal", s.deal)
+	s.mux.HandleFunc("POST /table/start", s.startTable)
+	s.mux.HandleFunc("POST /table/join", s.joinTable)
+	s.mux.HandleFunc("POST /table/dealer", s.chooseTableDealer)
+	s.mux.HandleFunc("POST /table/ready", s.readyTable)
+	s.mux.HandleFunc("POST /table/leave", s.leaveTable)
 	s.mux.HandleFunc("POST /sit/end", s.endSitting)
 	s.mux.HandleFunc("GET /admin", s.showAdmin)
 	s.mux.HandleFunc("POST /admin/usernames", s.renamePlayers)
 	s.mux.HandleFunc("POST /admin/reset", s.resetHand)
 	s.mux.HandleFunc("POST /admin/last-hand", s.saveLastHand)
 	s.mux.HandleFunc("GET /history", s.showHistory)
+	s.mux.HandleFunc("POST /history/import", s.importHistory)
+	s.mux.HandleFunc("POST /history/remove", s.removeHistory)
 	s.mux.HandleFunc("GET /settings", s.showSettings)
 	s.mux.HandleFunc("POST /settings", s.saveSettings)
 	s.mux.HandleFunc("POST /settings/ace", s.toggleAce)
@@ -203,30 +197,7 @@ func (s *Server) home(w http.ResponseWriter, r *http.Request) {
 	}
 	unlock := s.lock()
 	defer unlock()
-	s.writeHome(w, player, "")
-}
-
-func (s *Server) writeHome(w http.ResponseWriter, player auth.Player, msg string) {
-	sitting, ok, err := store.OpenSitting(s.db)
-	if err != nil {
-		s.fail(w, err)
-		return
-	}
-	_, raw, live, err := store.LoadLive(s.db)
-	if err != nil {
-		s.fail(w, err)
-		return
-	}
-	if ok && live {
-		var snap game.Snapshot
-		if err := json.Unmarshal([]byte(raw), &snap); err != nil {
-			s.fail(w, err)
-			return
-		}
-		s.writeTable(w, http.StatusOK, player, sitting, snap, msg)
-		return
-	}
-	s.writeLobby(w, http.StatusOK, player, sitting, ok, msg)
+	s.writeGate(w, http.StatusOK, player, "")
 }
 
 func (s *Server) showSetup(w http.ResponseWriter, r *http.Request) {
@@ -303,70 +274,6 @@ func (s *Server) startSession(w http.ResponseWriter, playerID int64) error {
 	return nil
 }
 
-func (s *Server) deal(w http.ResponseWriter, r *http.Request) {
-	player, ok := s.require(w, r)
-	if !ok {
-		return
-	}
-	unlock := s.lock()
-	defer unlock()
-	open, err := auth.SetupOpen(s.db)
-	if err != nil || open {
-		s.writeLobby(w, http.StatusUnprocessableEntity, player, store.Sitting{}, false, "Both players need accounts before a hand can be dealt.")
-		return
-	}
-	sitting, exists, err := store.OpenSitting(s.db)
-	if err != nil {
-		s.fail(w, err)
-		return
-	}
-	if !exists {
-		players, err := store.Players(s.db)
-		if err != nil || len(players) != 2 {
-			s.fail(w, err)
-			return
-		}
-		sitting, err = store.CreateSitting(s.db, players[0], players[1])
-		if err != nil {
-			s.fail(w, err)
-			return
-		}
-	}
-	if _, _, live, err := store.LoadLive(s.db); err != nil {
-		s.fail(w, err)
-		return
-	} else if live {
-		s.writeLobby(w, http.StatusConflict, player, sitting, true, "A hand is already on the table.")
-		return
-	}
-	dealer, err := chooseDealer(s.db, sitting)
-	if err != nil {
-		s.fail(w, err)
-		return
-	}
-	order, err := game.ShuffledDeck()
-	if err != nil {
-		s.fail(w, err)
-		return
-	}
-	snap, err := game.StartHand(dealer, order)
-	if err != nil {
-		s.fail(w, err)
-		return
-	}
-	if err := s.sortSeats(&snap, sitting); err != nil {
-		s.fail(w, err)
-		return
-	}
-	if err := saveSnap(s.db, sitting.ID, snap); err != nil {
-		s.fail(w, err)
-		return
-	}
-	log.Printf("dealt hand sitting=%d", sitting.ID)
-	s.broadcast(sitting)
-	http.Redirect(w, r, "/", http.StatusSeeOther)
-}
-
 func (s *Server) endSitting(w http.ResponseWriter, r *http.Request) {
 	player, ok := s.require(w, r)
 	if !ok {
@@ -387,12 +294,23 @@ func (s *Server) endSitting(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, err)
 		return
 	} else if live {
-		s.writeLobby(w, http.StatusConflict, player, sitting, true, "Finish the hand before ending the sitting.")
+		s.writeGate(w, http.StatusConflict, player, "Finish the hand before ending the sitting.")
+		return
+	}
+	table, tableOK, err := store.OpenTable(s.db)
+	if err != nil {
+		s.fail(w, err)
 		return
 	}
 	if err := store.EndSitting(s.db, sitting.ID); err != nil {
 		s.fail(w, err)
 		return
+	}
+	if tableOK && table.PlaySessionID == sitting.ID {
+		if err := store.CloseTable(s.db, table.ID); err != nil {
+			s.fail(w, err)
+			return
+		}
 	}
 	s.broadcastRefresh()
 	http.Redirect(w, r, "/", http.StatusSeeOther)
@@ -745,49 +663,6 @@ func (s *Server) writeTable(w http.ResponseWriter, status int, player auth.Playe
 	s.render(w, status, s.table, page)
 }
 
-func (s *Server) writeLobby(w http.ResponseWriter, status int, player auth.Player, sitting store.Sitting, hasSitting bool, msg string) {
-	players, err := store.Players(s.db)
-	if err != nil || len(players) != 2 {
-		s.fail(w, err)
-		return
-	}
-	you, them := players[0], players[1]
-	if player.ID == players[1].ID {
-		you, them = players[1], players[0]
-	}
-	sessionID := int64(0)
-	if hasSitting {
-		sessionID = sitting.ID
-	}
-	session, lifetime, err := store.Nets(s.db, sessionID)
-	if err != nil {
-		s.fail(w, err)
-		return
-	}
-	page := lobbyPage{
-		YouName:       you.Username,
-		ThemName:      them.Username,
-		YourSession:   session[you.ID],
-		TheirSession:  session[them.ID],
-		YourLifetime:  lifetime[you.ID],
-		TheirLifetime: lifetime[them.ID],
-		HasSitting:    hasSitting,
-		Error:         msg,
-		Admin:         isAdmin(player),
-	}
-	if hasSitting {
-		hand, found, err := store.LatestInSession(s.db, sitting.ID)
-		if err != nil {
-			s.fail(w, err)
-			return
-		}
-		if found {
-			page.Last = roundFrom(hand)
-		}
-	}
-	s.render(w, status, s.lobby, page)
-}
-
 func roundFrom(hand store.FinishedHand) *roundHand {
 	view := &roundHand{
 		Stalemate:   hand.Ended == "stalemate",
@@ -872,31 +747,6 @@ func (s *Server) fail(w http.ResponseWriter, err error) {
 	http.Error(w, "Something went wrong.", http.StatusInternalServerError)
 }
 
-func chooseDealer(db *sql.DB, sitting store.Sitting) (game.Seat, error) {
-	last, ok, err := store.LastDealer(db, sitting.ID)
-	if err != nil {
-		return 0, err
-	}
-	if !ok {
-		return randomSeat()
-	}
-	if last == sitting.Seat0 {
-		return game.Seat1, nil
-	}
-	if last == sitting.Seat1 {
-		return game.Seat0, nil
-	}
-	return 0, fmt.Errorf("dealer is not seated")
-}
-
-func randomSeat() (game.Seat, error) {
-	n, err := rand.Int(rand.Reader, big.NewInt(2))
-	if err != nil {
-		return 0, err
-	}
-	return game.Seat(n.Int64()), nil
-}
-
 func saveSnap(db *sql.DB, sessionID int64, snap game.Snapshot) error {
 	body, err := json.Marshal(snap)
 	if err != nil {
@@ -925,7 +775,14 @@ func record(db *sql.DB, sitting store.Sitting, snap game.Snapshot, result game.H
 			Turns:            snap.Stats[seat].Turns,
 		}
 	}
-	return store.RecordResult(db, sitting.ID, playerID(sitting, snap.Dealer), result.End, went, scores)
+	if err := store.RecordResult(db, sitting.ID, playerID(sitting, snap.Dealer), result.End, went, scores); err != nil {
+		return err
+	}
+	table, ok, err := store.TableBySession(db, sitting.ID)
+	if err != nil || !ok {
+		return err
+	}
+	return store.MarkBetween(db, table.ID)
 }
 
 func seatOf(sitting store.Sitting, playerID int64) (game.Seat, bool) {

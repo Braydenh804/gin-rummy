@@ -42,7 +42,7 @@ Leave that window open. The log line says `listening on 127.0.0.1:8080`.
 
 1. Open `http://127.0.0.1:8080` and create the first account.
 2. Open a private window, or a second browser, to the same address and create the second account.
-3. In either window, choose **Deal a hand**.
+3. In one window, choose **Start a table** on House Rummy. In the other, choose **Join**. Pick who deals, then both choose **Ready**. The player who deals does not go first.
 
 `ginrummy.db` in the repo folder is the whole game: accounts, the sitting, and past hands. It is not in git. Copy that file when you want a backup. Stop the server before copying it.
 
@@ -66,7 +66,7 @@ The command prints a line like `https://something.trycloudflare.com`. Send her t
 
 1. You open the link and create your account, or log in if it already exists.
 2. She opens the same link on her phone and creates hers, or logs in.
-3. Either of you chooses **Deal a hand**.
+3. One of you chooses **Start a table** on House Rummy. The other chooses **Join**. Pick who deals, then both choose **Ready**. The player who deals does not go first.
 
 That hostname changes every time you start `cloudflared`. When you stop the tunnel, her link stops working. `Ctrl+C` stops the tunnel. Stop the game the same way in its own window.
 

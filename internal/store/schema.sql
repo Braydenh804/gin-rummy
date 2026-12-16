@@ -36,7 +36,10 @@ CREATE TABLE IF NOT EXISTS play_sessions (
     started_at TEXT NOT NULL,
     ended_at TEXT,
     seat0_player_id INTEGER NOT NULL REFERENCES players(id),
-    seat1_player_id INTEGER NOT NULL REFERENCES players(id)
+    seat1_player_id INTEGER NOT NULL REFERENCES players(id),
+    -- 1 when the sitting was entered on the history page.
+    -- Its hand nets count toward lifetime and do not change opening_total.
+    in_person INTEGER NOT NULL DEFAULT 0
 );
 
 -- At most one sitting is open. Ended rows store a timestamp, so the
@@ -76,6 +79,34 @@ CREATE TABLE IF NOT EXISTS hand_scores (
 );
 
 CREATE INDEX IF NOT EXISTS hand_scores_player ON hand_scores(player_id);
+
+-- A table is the joinable seat list for one game.
+-- One non-closed table at a time. Drop game_tables_one_open when
+-- more than one table can be open. play_session_id stays null until
+-- the first hand is dealt. Seat 0 is the host. Seat 1 is the joiner.
+CREATE TABLE IF NOT EXISTS game_tables (
+    id INTEGER PRIMARY KEY,
+    game_key TEXT NOT NULL,
+    status TEXT NOT NULL CHECK (status IN ('open', 'seating', 'playing', 'between', 'closed')),
+    host_player_id INTEGER NOT NULL REFERENCES players(id),
+    dealer_player_id INTEGER REFERENCES players(id),
+    play_session_id INTEGER REFERENCES play_sessions(id),
+    created_at TEXT NOT NULL,
+    closed_at TEXT
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS game_tables_one_open
+ON game_tables((CASE WHEN status != 'closed' THEN 1 ELSE NULL END));
+
+CREATE TABLE IF NOT EXISTS game_table_seats (
+    table_id INTEGER NOT NULL REFERENCES game_tables(id),
+    player_id INTEGER NOT NULL REFERENCES players(id),
+    seat_index INTEGER NOT NULL CHECK (seat_index >= 0),
+    ready INTEGER NOT NULL DEFAULT 0 CHECK (ready IN (0, 1)),
+    joined_at TEXT NOT NULL,
+    PRIMARY KEY (table_id, player_id),
+    UNIQUE (table_id, seat_index)
+);
 
 -- The private snapshot JSON for the one hand in progress.
 -- This column holds both hands and the stock order. Do not send it.

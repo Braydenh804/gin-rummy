@@ -94,6 +94,7 @@ func DrawTop(snap *Snapshot) (*HandResult, error) {
 		if len(s.Discard) == 0 {
 			return nil, fmt.Errorf("draw top: discard is empty")
 		}
+		remember(s, "draw")
 		top := s.Discard[len(s.Discard)-1]
 		s.Discard = cloneCardsKeep(s.Discard[:len(s.Discard)-1])
 		s.Hands[s.Turn] = append(s.Hands[s.Turn], top)
@@ -103,7 +104,6 @@ func DrawTop(snap *Snapshot) (*HandResult, error) {
 		s.Phase = PhasePlay
 		s.Stats[s.Turn].DiscardDraws++
 		s.Stats[s.Turn].DiscardCards++
-		s.Undo = nil
 		return nil, nil
 	})
 }
@@ -133,6 +133,7 @@ func DrawDeep(snap *Snapshot, index int) (*HandResult, error) {
 		if !obligationCanBeLaid(s.Melds, s.Opened[s.Turn], pre, post, obligation) {
 			return nil, fmt.Errorf("draw deep: obligation cannot be laid")
 		}
+		remember(s, "draw")
 		drawn := reverseCards(slice)
 		s.Discard = cloneCardsKeep(s.Discard[:index])
 		s.Hands[s.Turn] = append(append([]Card{}, pre...), drawn...)
@@ -143,7 +144,6 @@ func DrawDeep(snap *Snapshot, index int) (*HandResult, error) {
 		s.Phase = PhasePlay
 		s.Stats[s.Turn].DiscardDraws++
 		s.Stats[s.Turn].DiscardCards += len(slice)
-		s.Undo = nil
 		return nil, nil
 	})
 }
@@ -203,9 +203,11 @@ func LayNew(snap *Snapshot, cards []Card) (*HandResult, error) {
 	})
 }
 
-// LayOn adds cards, in order, to an existing meld. Each card must be a
-// legal addition at the moment it is played. A layoff does not open the
-// player. Points go to the player who lays the card.
+// LayOn adds cards to an existing meld. The request order is kept when
+// each card is a legal addition in that order. Otherwise the cards are
+// arranged into an order that makes each one legal at the moment it is
+// played. A layoff does not open the player. Points go to the player who
+// lays the card.
 func LayOn(snap *Snapshot, meldIndex int, cards []Card) (*HandResult, error) {
 	return commit(snap, func(s *Snapshot) (*HandResult, error) {
 		if err := requirePlay(s); err != nil {
@@ -229,6 +231,11 @@ func LayOn(snap *Snapshot, meldIndex int, cards []Card) (*HandResult, error) {
 				return nil, fmt.Errorf("lay on: blocked")
 			}
 		}
+		ordered, ok := layOrder(s.Melds[meldIndex], cards, s.Turn)
+		if !ok {
+			return nil, fmt.Errorf("lay on: illegal addition")
+		}
+		cards = ordered
 		trial := Meld{
 			Kind:  s.Melds[meldIndex].Kind,
 			Cards: cloneLaid(s.Melds[meldIndex].Cards),
@@ -260,6 +267,46 @@ func LayOn(snap *Snapshot, meldIndex int, cards []Card) (*HandResult, error) {
 	})
 }
 
+// layOrder returns cards in an order that can be added to meld one at a
+// time. The request order is kept when it already fits. Otherwise each
+// step takes the first remaining card that extends the meld as it stands.
+func layOrder(meld Meld, cards []Card, by Seat) ([]Card, bool) {
+	if fitsLayOrder(meld, cards, by) {
+		return append([]Card(nil), cards...), true
+	}
+	remaining := append([]Card(nil), cards...)
+	ordered := make([]Card, 0, len(cards))
+	trial := Meld{Kind: meld.Kind, Cards: cloneLaid(meld.Cards)}
+	for len(remaining) > 0 {
+		placed := -1
+		for i, card := range remaining {
+			next := Meld{Kind: trial.Kind, Cards: cloneLaid(trial.Cards)}
+			if addCardToMeld(&next, card, by) != nil {
+				continue
+			}
+			trial = next
+			placed = i
+			break
+		}
+		if placed < 0 {
+			return nil, false
+		}
+		ordered = append(ordered, remaining[placed])
+		remaining = append(remaining[:placed], remaining[placed+1:]...)
+	}
+	return ordered, true
+}
+
+func fitsLayOrder(meld Meld, cards []Card, by Seat) bool {
+	trial := Meld{Kind: meld.Kind, Cards: cloneLaid(meld.Cards)}
+	for _, card := range cards {
+		if addCardToMeld(&trial, card, by) != nil {
+			return false
+		}
+	}
+	return true
+}
+
 // endEmptyLay finishes a lay that used the last cards while the stock is empty.
 // The player does not discard and has not gone out. If the discard pile is
 // also empty, the next player has no card to draw and the hand is a stalemate.
@@ -278,7 +325,8 @@ func endEmptyLay(s *Snapshot) (*HandResult, error) {
 // Discard discards one card from the turn hand and ends the turn.
 // The discard is illegal while an obligation is still in hand.
 // Discarding the same card just taken from the top of the discard is a
-// pass when the stock is empty, and is illegal while the stock has cards.
+// pass when the stock is empty. While the stock still has cards, that
+// discard is an ordinary turn and clears the consecutive-pass count.
 // Discarding the last card goes out. That card scores nothing.
 func Discard(snap *Snapshot, card Card) (*HandResult, error) {
 	return commit(snap, func(s *Snapshot) (*HandResult, error) {
@@ -294,9 +342,7 @@ func Discard(snap *Snapshot, card Card) (*HandResult, error) {
 		remember(s, "discard")
 		playable := cardCouldBeLaid(s, card)
 		sameCard := s.DrawSource == SourceDiscard && len(s.Drawn) == 1 && card == s.Drawn[0]
-		if sameCard && len(s.Stock) > 0 {
-			return nil, fmt.Errorf("discard: cannot return the top discard while the stock has cards")
-		}
+		pass := sameCard && len(s.Stock) == 0
 		next, err := removeCards(s.Hands[s.Turn], []Card{card})
 		if err != nil {
 			return nil, err
@@ -315,7 +361,7 @@ func Discard(snap *Snapshot, card Card) (*HandResult, error) {
 				Scores:  scoreSnapshot(s),
 			}, nil
 		}
-		if sameCard {
+		if pass {
 			if s.PrevPass {
 				return &HandResult{End: endStalemate, Scores: scoreSnapshot(s)}, nil
 			}
@@ -569,10 +615,11 @@ func cardCouldBeLaid(s *Snapshot, card Card) bool {
 	return false
 }
 
-// Undo reverses the latest lay or discard for seat.
+// Undo reverses the latest lay, discard, or discard-pile draw for seat.
 // A lay undoes only during that player's play step. A discard undoes only
-// while the other player has not drawn. A hand that already ended is left
-// as it is.
+// while the other player has not drawn. A discard-pile draw undoes only
+// while it is still that player's latest action. A hand that already
+// ended is left as it is.
 func Undo(snap *Snapshot, seat Seat) error {
 	if snap == nil || !seat.Valid() || len(snap.Undo) == 0 {
 		return fmt.Errorf("undo")
@@ -590,7 +637,7 @@ func Undo(snap *Snapshot, seat Seat) error {
 	return nil
 }
 
-// UndoOffer is "lay" or "discard" when seat may undo the latest action.
+// UndoOffer is "lay", "discard", or "draw" when seat may undo the latest action.
 func (s Snapshot) UndoOffer(seat Seat) string {
 	if !seat.Valid() || len(s.Undo) == 0 {
 		return ""
@@ -612,6 +659,8 @@ func canUndo(s Snapshot, top UndoFrame) bool {
 		return s.Phase == PhaseDraw && s.Turn == top.By.Other() && len(s.Hands[top.By]) == 0
 	case "discard":
 		return s.Phase == PhaseDraw && s.Turn == top.By.Other()
+	case "draw":
+		return s.Phase == PhasePlay && s.Turn == top.By
 	default:
 		return false
 	}

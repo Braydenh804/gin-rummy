@@ -8,9 +8,21 @@ import (
 	"strings"
 	"time"
 
+	_ "time/tzdata"
+
 	"github.com/Braydenh804/gin-rummy/internal/auth"
 	"github.com/Braydenh804/gin-rummy/internal/store"
 )
+
+var centralTime = loadCentral()
+
+func loadCentral() *time.Location {
+	loc, err := time.LoadLocation("America/Chicago")
+	if err != nil {
+		panic(err)
+	}
+	return loc
+}
 
 type adminPage struct {
 	YouName string
@@ -43,6 +55,9 @@ type historyPage struct {
 	Lifetimes []historyTotal
 	Sittings  []historySitting
 	Admin     bool
+	Seat0Name string
+	Seat1Name string
+	Error     string
 }
 
 type historyTotal struct {
@@ -51,9 +66,11 @@ type historyTotal struct {
 }
 
 type historySitting struct {
+	ID         int64
 	Started    string
 	Ended      string
 	Open       bool
+	InPerson   bool
 	Seat0Name  string
 	Seat1Name  string
 	Seat0Total int
@@ -148,6 +165,10 @@ func (s *Server) resetHand(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, err)
 		return
 	}
+	if err := s.reconcileTable(); err != nil {
+		s.fail(w, err)
+		return
+	}
 	s.broadcastRefresh()
 	http.Redirect(w, r, "/admin?note=reset", http.StatusSeeOther)
 }
@@ -215,7 +236,93 @@ func (s *Server) showHistory(w http.ResponseWriter, r *http.Request) {
 	}
 	unlock := s.lock()
 	defer unlock()
-	s.writeHistory(w, player)
+	s.writeHistory(w, http.StatusOK, player, "")
+}
+
+func (s *Server) importHistory(w http.ResponseWriter, r *http.Request) {
+	player, ok := s.signedIn(w, r)
+	if !ok {
+		return
+	}
+	if err := r.ParseForm(); err != nil {
+		s.fail(w, err)
+		return
+	}
+	unlock := s.lock()
+	defer unlock()
+	when, nets, msg := readInPersonForm(r)
+	if msg != "" {
+		s.writeHistory(w, http.StatusUnprocessableEntity, player, msg)
+		return
+	}
+	players, err := store.Players(s.db)
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	if len(players) != 2 {
+		s.writeHistory(w, http.StatusUnprocessableEntity, player, "That sitting was not saved.")
+		return
+	}
+	if _, err := store.ImportInPerson(s.db, players[0].ID, players[1].ID, when, nets); err != nil {
+		s.writeHistory(w, http.StatusUnprocessableEntity, player, "That sitting was not saved.")
+		return
+	}
+	s.broadcastRefresh()
+	http.Redirect(w, r, "/history", http.StatusSeeOther)
+}
+
+func (s *Server) removeHistory(w http.ResponseWriter, r *http.Request) {
+	player, ok := s.signedIn(w, r)
+	if !ok {
+		return
+	}
+	if err := r.ParseForm(); err != nil {
+		s.fail(w, err)
+		return
+	}
+	unlock := s.lock()
+	defer unlock()
+	id, err := strconv.ParseInt(strings.TrimSpace(r.PostForm.Get("sitting")), 10, 64)
+	if err != nil {
+		s.writeHistory(w, http.StatusUnprocessableEntity, player, "That sitting could not be removed.")
+		return
+	}
+	if err := store.RemoveInPerson(s.db, id); err != nil {
+		s.writeHistory(w, http.StatusUnprocessableEntity, player, "That sitting could not be removed.")
+		return
+	}
+	s.broadcastRefresh()
+	http.Redirect(w, r, "/history", http.StatusSeeOther)
+}
+
+func readInPersonForm(r *http.Request) (time.Time, [][2]int, string) {
+	parsed, err := time.Parse("2006-01-02", strings.TrimSpace(r.PostForm.Get("date")))
+	if err != nil {
+		return time.Time{}, nil, "Enter a date."
+	}
+	when := time.Date(parsed.Year(), parsed.Month(), parsed.Day(), 12, 0, 0, 0, centralTime)
+	left := r.PostForm["score0"]
+	right := r.PostForm["score1"]
+	if len(left) == 0 || len(right) == 0 {
+		return time.Time{}, nil, "Add at least one hand."
+	}
+	if len(left) != len(right) {
+		return time.Time{}, nil, "Enter a score for each player on every hand."
+	}
+	nets := make([][2]int, len(left))
+	for i := range left {
+		a, err := strconv.Atoi(strings.TrimSpace(left[i]))
+		if err != nil {
+			return time.Time{}, nil, "Enter a score for each player on every hand."
+		}
+		b, err := strconv.Atoi(strings.TrimSpace(right[i]))
+		if err != nil {
+			return time.Time{}, nil, "Enter a score for each player on every hand."
+		}
+		nets[i] = [2]int{a, b}
+	}
+	return when, nets, ""
 }
 
 func (s *Server) writeAdmin(w http.ResponseWriter, status int, player auth.Player, errMsg, note string) {
@@ -263,7 +370,7 @@ func (s *Server) writeAdmin(w http.ResponseWriter, status int, player auth.Playe
 	s.render(w, status, s.admin, page)
 }
 
-func (s *Server) writeHistory(w http.ResponseWriter, player auth.Player) {
+func (s *Server) writeHistory(w http.ResponseWriter, status int, player auth.Player, errMsg string) {
 	players, err := store.Players(s.db)
 	if err != nil {
 		s.fail(w, err)
@@ -279,15 +386,25 @@ func (s *Server) writeHistory(w http.ResponseWriter, player auth.Player) {
 		s.fail(w, err)
 		return
 	}
-	page := historyPage{YouName: player.Username, Admin: isAdmin(player)}
+	page := historyPage{YouName: player.Username, Admin: isAdmin(player), Error: errMsg}
+	if len(players) == 2 {
+		page.Seat0Name = players[0].Username
+		page.Seat1Name = players[1].Username
+	}
 	for _, p := range players {
 		page.Lifetimes = append(page.Lifetimes, historyTotal{Username: p.Username, Total: lifetime[p.ID]})
 	}
 	for _, sitting := range sittings {
+		started := formatWhen(sitting.StartedAt)
+		if sitting.InPerson {
+			started = formatDay(sitting.StartedAt)
+		}
 		view := historySitting{
-			Started:    formatWhen(sitting.StartedAt),
+			ID:         sitting.ID,
+			Started:    started,
 			Ended:      formatWhen(sitting.EndedAt),
 			Open:       sitting.Open,
+			InPerson:   sitting.InPerson,
 			Seat0Name:  sitting.Seat0Name,
 			Seat1Name:  sitting.Seat1Name,
 			Seat0Total: sitting.Seat0Total,
@@ -324,7 +441,7 @@ func (s *Server) writeHistory(w http.ResponseWriter, player auth.Player) {
 		}
 		page.Sittings = append(page.Sittings, view)
 	}
-	s.render(w, http.StatusOK, s.history, page)
+	s.render(w, status, s.history, page)
 }
 
 // adminUsername is the only account that can open Admin.
@@ -413,12 +530,28 @@ func parsePoints(raw string) (int, error) {
 }
 
 func formatWhen(raw string) string {
+	parsed, ok := parseStoredTime(raw)
+	if !ok {
+		return raw
+	}
+	return parsed.In(centralTime).Format("2 Jan 2006, 3:04 PM MST")
+}
+
+func formatDay(raw string) string {
+	parsed, ok := parseStoredTime(raw)
+	if !ok {
+		return raw
+	}
+	return parsed.In(centralTime).Format("2 Jan 2006")
+}
+
+func parseStoredTime(raw string) (time.Time, bool) {
 	if raw == "" {
-		return ""
+		return time.Time{}, false
 	}
 	parsed, err := time.Parse(time.RFC3339, raw)
 	if err != nil {
-		return raw
+		return time.Time{}, false
 	}
-	return parsed.UTC().Format("2 Jan 2006, 15:04 UTC")
+	return parsed, true
 }

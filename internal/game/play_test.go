@@ -508,6 +508,74 @@ func TestLayThatStrandsTheObligation(t *testing.T) {
 	mustValid(t, snap)
 }
 
+func TestLayOnAcceptsReversedRunOrder(t *testing.T) {
+	t.Run("obligation is the further card", func(t *testing.T) {
+		hand := []Card{
+			C(Hearts, Eight), C(Clubs, Four), C(Diamonds, Six), C(Clubs, King),
+			C(Spades, Ace), C(Diamonds, Three), C(Spades, Two), C(Clubs, Five),
+			C(Clubs, Nine), C(Diamonds, Jack),
+		}
+		snap := mustPosition(t, Snapshot{
+			Hands:   [2][]Card{hand, nil},
+			Discard: []Card{C(Hearts, Nine), C(Diamonds, Two)},
+			Melds: []Meld{
+				runOf(Seat1, C(Hearts, Five), C(Hearts, Six), C(Hearts, Seven)),
+			},
+			Opened: [2]bool{true, true},
+			Dealer: Seat1, Turn: Seat0, Phase: PhaseDraw,
+		}, restStock, [2]int{0, 10})
+		if _, err := DrawDeep(&snap, 0); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := LayOn(&snap, 0, []Card{C(Hearts, Nine)}); err == nil {
+			t.Fatal("added the nine across a gap")
+		}
+		if _, err := LayOn(&snap, 0, []Card{C(Hearts, Nine), C(Hearts, Eight)}); err != nil {
+			t.Fatal(err)
+		}
+		if snap.Obligation != nil {
+			t.Fatal("obligation remained")
+		}
+		assertRun(t, snap.Melds[0], []Card{
+			C(Hearts, Five), C(Hearts, Six), C(Hearts, Seven), C(Hearts, Eight), C(Hearts, Nine),
+		})
+		mustValid(t, snap)
+	})
+
+	t.Run("obligation is the connector", func(t *testing.T) {
+		hand := []Card{
+			C(Hearts, Nine), C(Clubs, Four), C(Diamonds, Six), C(Clubs, King),
+			C(Spades, Ace), C(Diamonds, Three), C(Spades, Two), C(Clubs, Five),
+			C(Clubs, Nine), C(Diamonds, Jack),
+		}
+		snap := mustPosition(t, Snapshot{
+			Hands:   [2][]Card{hand, nil},
+			Discard: []Card{C(Hearts, Eight), C(Diamonds, Two)},
+			Melds: []Meld{
+				runOf(Seat1, C(Hearts, Five), C(Hearts, Six), C(Hearts, Seven)),
+			},
+			Opened: [2]bool{true, true},
+			Dealer: Seat1, Turn: Seat0, Phase: PhaseDraw,
+		}, restStock, [2]int{0, 10})
+		if _, err := DrawDeep(&snap, 0); err != nil {
+			t.Fatal(err)
+		}
+		if snap.Obligation == nil || *snap.Obligation != C(Hearts, Eight) {
+			t.Fatalf("obligation %v", snap.Obligation)
+		}
+		if _, err := LayOn(&snap, 0, []Card{C(Hearts, Nine), C(Hearts, Eight)}); err != nil {
+			t.Fatal(err)
+		}
+		if snap.Obligation != nil {
+			t.Fatal("obligation remained")
+		}
+		assertRun(t, snap.Melds[0], []Card{
+			C(Hearts, Five), C(Hearts, Six), C(Hearts, Seven), C(Hearts, Eight), C(Hearts, Nine),
+		})
+		mustValid(t, snap)
+	})
+}
+
 func TestPassesAndStalemate(t *testing.T) {
 	t.Run("same card while the stock has cards", func(t *testing.T) {
 		snap, err := StartHand(Seat0, NewDeck())
@@ -520,12 +588,21 @@ func TestPassesAndStalemate(t *testing.T) {
 		if snap.Obligation != nil || len(snap.Drawn) != 1 {
 			t.Fatalf("top draw %+v", snap.Drawn)
 		}
-		before := cloneSnapshot(snap)
-		result, err := Discard(&snap, snap.Drawn[0])
-		if err == nil || result != nil {
+		drawn := snap.Drawn[0]
+		result, err := Discard(&snap, drawn)
+		if err != nil || result != nil {
 			t.Fatalf("result %v err %v", result, err)
 		}
-		unchanged(t, before, &snap)
+		if snap.PrevPass || snap.Turn != Seat0 || snap.Phase != PhaseDraw {
+			t.Fatalf("prev %v turn %d phase %s", snap.PrevPass, snap.Turn, snap.Phase)
+		}
+		if len(snap.Hands[Seat1]) != 10 || snap.Discard[len(snap.Discard)-1] != drawn {
+			t.Fatalf("hand %v top %v", snap.Hands[Seat1], snap.Discard[len(snap.Discard)-1])
+		}
+		if len(snap.Stock) == 0 {
+			t.Fatal("stock was empty")
+		}
+		mustValid(t, snap)
 	})
 
 	t.Run("consecutive passes", func(t *testing.T) {
@@ -1537,8 +1614,8 @@ func TestUndoRestoresAnObligation(t *testing.T) {
 	if _, err := DrawDeep(&snap, 0); err != nil {
 		t.Fatal(err)
 	}
-	if snap.Stats[0].DiscardDraws != 1 || snap.Stats[0].DiscardCards != 2 || len(snap.Undo) != 0 {
-		t.Fatalf("deep stats %+v undo %d", snap.Stats[0], len(snap.Undo))
+	if snap.Stats[0].DiscardDraws != 1 || snap.Stats[0].DiscardCards != 2 || snap.UndoOffer(Seat0) != "draw" {
+		t.Fatalf("deep stats %+v undo %q", snap.Stats[0], snap.UndoOffer(Seat0))
 	}
 	if _, err := LayNew(&snap, []Card{C(Clubs, Seven), C(Hearts, Seven), C(Diamonds, Seven)}); err != nil {
 		t.Fatal(err)
@@ -1552,7 +1629,107 @@ func TestUndoRestoresAnObligation(t *testing.T) {
 	if snap.Obligation == nil || *snap.Obligation != C(Clubs, Seven) || snap.Opened[0] || len(snap.Melds) != 0 {
 		t.Fatalf("restored obl %v opened %v melds %d", snap.Obligation, snap.Opened[0], len(snap.Melds))
 	}
+	if snap.UndoOffer(Seat0) != "draw" {
+		t.Fatalf("draw undo %q", snap.UndoOffer(Seat0))
+	}
 	mustValid(t, snap)
+}
+
+func TestUndoDiscardPileDraw(t *testing.T) {
+	king := C(Spades, King)
+	two := C(Diamonds, Two)
+	eight := C(Hearts, Eight)
+	snap := mustPosition(t, Snapshot{
+		Hands:   [2][]Card{{king, C(Clubs, Five)}, {eight, C(Hearts, Ace)}},
+		Discard: []Card{two},
+		Melds:   []Meld{runOf(Seat1, C(Hearts, Five), C(Hearts, Six), C(Hearts, Seven))},
+		Opened:  [2]bool{false, true},
+		Dealer:  Seat1, Turn: Seat0, Phase: PhasePlay,
+		DrawSource: SourceStock,
+		Drawn:      []Card{king},
+	}, restStock, [2]int{0, 7})
+
+	if _, err := Discard(&snap, king); err != nil {
+		t.Fatal(err)
+	}
+	if snap.UndoOffer(Seat0) != "discard" {
+		t.Fatalf("discard offer %q", snap.UndoOffer(Seat0))
+	}
+	if _, err := DrawTop(&snap); err != nil {
+		t.Fatal(err)
+	}
+	if snap.UndoOffer(Seat1) != "draw" || snap.UndoOffer(Seat0) != "" {
+		t.Fatalf("offers %q %q", snap.UndoOffer(Seat1), snap.UndoOffer(Seat0))
+	}
+	if containsCard(snap.Discard, king) || !containsCard(snap.Hands[1], king) {
+		t.Fatal("top draw did not take the king")
+	}
+	if err := Undo(&snap, Seat1); err != nil {
+		t.Fatal(err)
+	}
+	if snap.Phase != PhaseDraw || snap.Turn != Seat1 || snap.UndoOffer(Seat0) != "discard" {
+		t.Fatalf("restored turn %d phase %s offer %q", snap.Turn, snap.Phase, snap.UndoOffer(Seat0))
+	}
+	if !containsCard(snap.Discard, king) || containsCard(snap.Hands[1], king) || snap.Stats[1].DiscardDraws != 0 {
+		t.Fatalf("pile %v hand %v stats %+v", snap.Discard, snap.Hands[1], snap.Stats[1])
+	}
+	mustValid(t, snap)
+
+	if _, err := DrawTop(&snap); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := LayOn(&snap, 0, []Card{eight}); err != nil {
+		t.Fatal(err)
+	}
+	if snap.UndoOffer(Seat1) != "lay" {
+		t.Fatalf("after lay %q", snap.UndoOffer(Seat1))
+	}
+	if err := Undo(&snap, Seat1); err != nil {
+		t.Fatal(err)
+	}
+	if snap.UndoOffer(Seat1) != "draw" || !containsCard(snap.Hands[1], eight) {
+		t.Fatalf("after undoing the lay %q hand %v", snap.UndoOffer(Seat1), snap.Hands[1])
+	}
+	if err := Undo(&snap, Seat1); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := DrawStock(&snap); err != nil {
+		t.Fatal(err)
+	}
+	if len(snap.Undo) != 0 || snap.UndoOffer(Seat1) != "" || snap.UndoOffer(Seat0) != "" {
+		t.Fatalf("stock draw undo %d offers %q %q", len(snap.Undo), snap.UndoOffer(Seat1), snap.UndoOffer(Seat0))
+	}
+	if err := Undo(&snap, Seat1); err == nil {
+		t.Fatal("undid a stock draw")
+	}
+
+	deep := mustPosition(t, Snapshot{
+		Hands:   [2][]Card{nil, {C(Hearts, Nine), C(Clubs, Four)}},
+		Discard: []Card{eight, two},
+		Melds:   []Meld{runOf(Seat0, C(Hearts, Five), C(Hearts, Six), C(Hearts, Seven))},
+		Opened:  [2]bool{true, true},
+		Dealer:  Seat0, Turn: Seat1, Phase: PhaseDraw,
+	}, restStock, [2]int{10, 6})
+	if _, err := DrawDeep(&deep, 0); err != nil {
+		t.Fatal(err)
+	}
+	if deep.UndoOffer(Seat1) != "draw" || deep.Obligation == nil || len(deep.Discard) != 0 {
+		t.Fatalf("deep offer %q obl %v pile %d", deep.UndoOffer(Seat1), deep.Obligation, len(deep.Discard))
+	}
+	if err := Undo(&deep, Seat1); err != nil {
+		t.Fatal(err)
+	}
+	if deep.Phase != PhaseDraw || deep.Obligation != nil || deep.Stats[1].DiscardDraws != 0 || deep.Stats[1].DiscardCards != 0 {
+		t.Fatalf("phase %s obl %v stats %+v", deep.Phase, deep.Obligation, deep.Stats[1])
+	}
+	if len(deep.Discard) < 2 || deep.Discard[len(deep.Discard)-2] != eight || deep.Discard[len(deep.Discard)-1] != two {
+		t.Fatalf("pile %v", deep.Discard)
+	}
+	if containsCard(deep.Hands[1], eight) || containsCard(deep.Hands[1], two) {
+		t.Fatalf("hand %v", deep.Hands[1])
+	}
+	mustValid(t, deep)
 }
 
 func TestPlayableDiscardIsCounted(t *testing.T) {

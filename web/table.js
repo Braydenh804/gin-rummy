@@ -1426,6 +1426,45 @@
     return playDescribed(describeMove(loadView(), now));
   };
 
+  function fitFelt() {
+    if (!document.body || !document.body.classList.contains("at-table")) {
+      return;
+    }
+    var felt = document.querySelector(".felt");
+    if (!felt) {
+      return;
+    }
+    var floor = 0.66;
+    function fits(scale) {
+      felt.style.setProperty("--card-scale", String(scale));
+      return felt.scrollHeight <= felt.clientHeight + 1;
+    }
+    if (fits(1)) {
+      return;
+    }
+    var low = floor;
+    var high = 1;
+    var best = floor;
+    var step;
+    for (step = 0; step < 8; step++) {
+      var mid = (low + high) / 2;
+      if (fits(mid)) {
+        best = mid;
+        low = mid;
+      } else {
+        high = mid;
+      }
+    }
+    felt.style.setProperty("--card-scale", String(Math.max(best, floor)));
+  }
+
+  var fitTimer;
+  window.addEventListener("resize", function () {
+    window.clearTimeout(fitTimer);
+    fitTimer = window.setTimeout(fitFelt, 60);
+  });
+
   markPlayable();
   bootMotion();
+  fitFelt();
 })();

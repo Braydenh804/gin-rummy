@@ -29,7 +29,10 @@ func TestMigrateCreatesTheSchema(t *testing.T) {
 		}
 		names = append(names, name)
 	}
-	want := []string{"hand_scores", "hands", "live_hand", "login_sessions", "play_sessions", "players"}
+	want := []string{
+		"game_table_seats", "game_tables", "hand_scores", "hands",
+		"live_hand", "login_sessions", "play_sessions", "players",
+	}
 	if stringsJoin(names) != stringsJoin(want) {
 		t.Fatalf("tables %v", names)
 	}
@@ -60,6 +63,32 @@ func TestMigrateAddsOpeningTotal(t *testing.T) {
 	}
 	if opening != 0 {
 		t.Fatalf("opening %d", opening)
+	}
+}
+
+func TestMigrateAddsInPerson(t *testing.T) {
+	db := openTestDB(t)
+	if _, err := db.Exec(`CREATE TABLE play_sessions (
+		id INTEGER PRIMARY KEY,
+		started_at TEXT NOT NULL,
+		ended_at TEXT,
+		seat0_player_id INTEGER NOT NULL,
+		seat1_player_id INTEGER NOT NULL
+	)`); err != nil {
+		t.Fatal(err)
+	}
+	if err := Migrate(db); err != nil {
+		t.Fatal(err)
+	}
+	if err := Migrate(db); err != nil {
+		t.Fatal(err)
+	}
+	var n int
+	if err := db.QueryRow(`SELECT COUNT(*) FROM pragma_table_info('play_sessions') WHERE name = 'in_person'`).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	if n != 1 {
+		t.Fatalf("in_person columns %d", n)
 	}
 }
 

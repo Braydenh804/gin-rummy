@@ -10,8 +10,17 @@
   <div class="shell">
     <header class="banner">
       <div class="title-block">
-        <h1>House Rummy</h1>
-        <p class="tagline">A warm table for two.</p>
+        <div class="brand">
+          <h1>House Rummy</h1>
+          <p class="suits" aria-hidden="true"><span class="red">♥</span> <span>♣</span> <span class="red">♦</span> <span>♠</span></p>
+        </div>
+        {{if eq .Mode "waiting"}}
+          <p class="tagline">Waiting for the other player.</p>
+        {{else if eq .Mode "seating"}}
+          <p class="tagline">Choose who deals. The other player goes first.</p>
+        {{else}}
+          <p class="tagline">Pick a game, then sit down together.</p>
+        {{end}}
       </div>
       <nav class="nav-links" aria-label="Pages">
         <a href="/history">History</a>
@@ -20,30 +29,59 @@
         <form method="POST" action="/logout" class="logout"><button type="submit">Log out</button></form>
       </nav>
     </header>
-    <section class="panel" aria-label="Scores">
-      <h2>{{.YouName}}</h2>
-      <p class="score-line"><span class="score-label">Session</span> <strong class="session-total">{{.YourSession}}</strong></p>
-      <p class="score-line"><span class="score-label">Lifetime</span> <strong class="lifetime-total">{{.YourLifetime}}</strong></p>
-      <h2>{{.ThemName}}</h2>
-      <p class="score-line"><span class="score-label">Session</span> <strong class="session-total">{{.TheirSession}}</strong></p>
-      <p class="score-line"><span class="score-label">Lifetime</span> <strong class="lifetime-total">{{.TheirLifetime}}</strong></p>
-      {{if .Last}}
-        <article class="hand-record" aria-label="Last hand">
-          <h3>Last hand</h3>
-          <p>{{if .Last.Stalemate}}Stalemate.{{else}}{{.Last.WentOutName}} went out.{{end}}</p>
-          {{range .Last.Scores}}
-            <p class="score-line">{{if .Crown}}<span class="crown" aria-label="Most points">👑</span> {{end}}<span class="score-label">{{.Username}}</span> laid {{.Laid}}, deadwood {{.Deadwood}}, score <strong>{{.Net}}</strong></p>
-            <p class="stat-line">{{.StockDraws}} from the deck, {{.DiscardDraws}} from the discard ({{.DiscardCards}} cards), {{.PlayableDiscards}} playable discarded, {{.Turns}} turns.</p>
-          {{end}}
-        </article>
-      {{end}}
-      {{if .Note}}<p class="note">{{.Note}}</p>{{end}}
+    <section class="panel wide" aria-label="Start a game">
       {{if .Error}}<p class="error" role="alert">{{.Error}}</p>{{end}}
-      {{if .HasSitting}}
-        <form method="POST" action="/deal"><button type="submit">Deal the next hand</button></form>
-        <form method="POST" action="/sit/end"><button type="submit">End this sitting</button></form>
+      {{if eq .Mode "waiting"}}
+        <h2>{{.GameName}}</h2>
+        <p>Waiting for someone to join.</p>
+        <form method="POST" action="/table/leave"><button type="submit">Leave</button></form>
+      {{else if eq .Mode "seating"}}
+        <h2>{{.GameName}}</h2>
+        <p>Pick who deals. That player does not take the first turn.</p>
+        {{range .Choices}}
+          <form class="choice" method="POST" action="/table/dealer">
+            <input type="hidden" name="dealer" value="{{.PlayerID}}">
+            <button type="submit"{{if .Selected}} aria-pressed="true"{{end}}>{{.DealerName}} deals. {{.LeaderName}} goes first.</button>
+          </form>
+        {{end}}
+        {{if .DealerName}}
+          <p>{{.DealerName}} deals. {{.LeaderName}} goes first.</p>
+        {{else}}
+          <p>Choose who deals.</p>
+        {{end}}
+        <form method="POST" action="/table/ready">
+          <button type="submit">{{if .YourReady}}Not ready{{else}}Ready{{end}}</button>
+        </form>
+        {{if and .YourReady .TheirReady}}
+          <p class="ready-line">Both of you are ready.</p>
+        {{else if .YourReady}}
+          <p class="ready-line">You are ready. Waiting for {{.ThemName}}.</p>
+        {{else if .TheirReady}}
+          <p class="ready-line">{{.ThemName}} is ready.</p>
+        {{end}}
+        <p class="note">Leaving cancels the table for both of you.</p>
+        <form method="POST" action="/table/leave"><button type="submit">Leave</button></form>
       {{else}}
-        <form method="POST" action="/deal"><button type="submit">Deal a hand</button></form>
+        <div class="game-list">
+          {{range .Games}}
+            <article class="game-card">
+              <h2>{{.Name}}</h2>
+              <p>{{.Blurb}}</p>
+              <p class="note">{{.Seats}} players</p>
+              {{if .CanJoin}}
+                <p>{{.WaitingName}} is waiting.</p>
+                <form method="POST" action="/table/join"><button type="submit">Join</button></form>
+              {{else if .CanStart}}
+                <form method="POST" action="/table/start">
+                  <input type="hidden" name="game" value="{{.Key}}">
+                  <button type="submit">Start a table</button>
+                </form>
+              {{else}}
+                <p class="note">A table for this game is not open.</p>
+              {{end}}
+            </article>
+          {{end}}
+        </div>
       {{end}}
     </section>
   </div>

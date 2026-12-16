@@ -31,6 +31,8 @@ Keep the session secret in the environment, not in git. Keep the SQLite file out
 
 There are exactly two player accounts, created in a first-run setup. After both exist, that setup is closed. There is no public registration. Each browser logs in as one of those two players.
 
+A table is a joinable list of seats for one game. These two accounts are the only players for now, so more accounts can join a table later without a new lobby.
+
 Use two different words for "session":
 
 - A **login session** is the cookie that proves which player a browser is.
@@ -56,7 +58,7 @@ Hash passwords with argon2id. Cookies are HttpOnly, Secure, and SameSite. An una
 
 Shuffle once per hand with Fisher-Yates and `crypto/rand`. Deal both 10-card hands and the opening discard from that single order. Do not use `math/rand` for the deck. Do not shuffle the two hands separately. Do not log the permutation, either hand, or the stock.
 
-Choose the first dealer of a play session with `crypto/rand` as well.
+The players choose the first dealer of a play session before the first hand. Later hands alternate the dealer. The player who does not deal takes the first turn. Do not choose that first dealer at random.
 
 ## When game logic changes
 
