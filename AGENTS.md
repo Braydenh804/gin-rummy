@@ -1,14 +1,18 @@
 # Agent guide
 
-This repository is a two-player house rummy web app. The people who play it host it themselves on the public internet, first on a laptop or desktop, later on a Raspberry Pi. Each person uses their own browser. The table can look warm and playful. The rules stay strict.
+This repository is a two-player web app for House Rummy, Five Crowns, and Phase 10. The people who play it host it themselves on the public internet, first on a laptop or desktop, later on a Raspberry Pi. Each person uses their own browser. The table can look warm and playful. The rules stay strict.
 
-The repo name says gin. The game is not gin. Do not add knocking, a gin bonus, undercut, or any other classic-gin rule.
+The repo name says gin. House Rummy is not gin. Do not add knocking, a gin bonus, undercut, or any other classic-gin rule.
 
 ## Rules authority
 
-[rules.md](rules.md) is the only rules source. Implement that file. If a house rule changes, edit `rules.md` first and then change the code to match. Do not let the code drift ahead of the file, and do not "correct" the game toward published rummy or gin.
+Each game has its own rules file. Implement that file for that game. If a rule changes, edit the file first and then change the code to match. Do not let the code drift ahead of the file.
 
-Conventions in that file are engine defaults. Keep them until `rules.md` is edited.
+- [rules.md](rules.md) is House Rummy. Do not "correct" it toward published rummy or gin. Conventions in that file are engine defaults. Keep them until `rules.md` is edited.
+- [five-crowns.md](five-crowns.md) is Five Crowns.
+- [phase-10.md](phase-10.md) is Phase 10.
+
+Do not apply one game's melds, draws, or scoring to another game. Five Crowns and Phase 10 totals are their own games. They do not change the House Rummy lifetime total.
 
 ## Stack
 
@@ -46,7 +50,7 @@ An in-progress hand, including both hands and the stock order, lives on the serv
 
 ## Security
 
-The server validates every draw, lay, and discard against `rules.md`. Hiding a button in the browser is not a legality check.
+The server validates every draw, lay, and discard against the rules file for the game on the table. Hiding a button in the browser is not a legality check.
 
 A response to one player never includes the other player's cards or any unrevealed stock card. Hand count, the full discard pile, table melds, stock size, and the totals are public, as `rules.md` says. Do not put secret cards in HTML, URLs, local storage, logs, or a debug route.
 
@@ -56,7 +60,7 @@ Hash passwords with argon2id. Cookies are HttpOnly, Secure, and SameSite. An una
 
 ## Fairness
 
-Shuffle once per hand with Fisher-Yates and `crypto/rand`. Deal both 10-card hands and the opening discard from that single order. Do not use `math/rand` for the deck. Do not shuffle the two hands separately. Do not log the permutation, either hand, or the stock.
+Shuffle once per hand with Fisher-Yates and `crypto/rand`. Deal both hands and the opening discard from that single order. House Rummy deals two 10-card hands from one 52-card deck. Five Crowns and Phase 10 deal from the decks in their own rules files. Do not use `math/rand` for the deck. Do not shuffle the two hands separately. Do not log the permutation, either hand, or the stock.
 
 The players choose the first dealer of a play session before the first hand. Later hands alternate the dealer. The player who does not deal takes the first turn. Do not choose that first dealer at random.
 

@@ -50,7 +50,39 @@
     </section>
     {{end}}
 
+    {{if .Matches}}
+      <section class="panel" aria-label="Other games">
+        <h2>Five Crowns and Phase 10</h2>
+        <p class="note">These points stay with that game. They are not part of the House Rummy lifetime total.</p>
+      </section>
+      {{range .Matches}}
+      {{$match := .}}
+      <section class="panel wide" aria-label="{{.Name}} {{.Started}}">
+        <h2>{{.Name}} · {{.Started}}</h2>
+        {{if .Open}}
+          <p class="note">This game is still open.</p>
+        {{else if .Ended}}
+          <p class="note">Ended {{.Ended}}.</p>
+        {{end}}
+        {{if .Note}}<p>{{.Note}}</p>{{end}}
+        <p class="score-line"><span class="score-label">{{.Seat0Name}}</span> <strong>{{.Seat0Total}}</strong></p>
+        <p class="score-line"><span class="score-label">{{.Seat1Name}}</span> <strong>{{.Seat1Total}}</strong></p>
+        {{range .Rounds}}
+          <article class="hand-record">
+            <h3>{{.Label}}</h3>
+            {{if .WentOut}}<p>{{.WentOut}} went out.</p>{{end}}
+            <p class="score-line"><span class="score-label">{{$match.Seat0Name}}</span> <strong>{{.Seat0Points}}</strong></p>
+            <p class="score-line"><span class="score-label">{{$match.Seat1Name}}</span> <strong>{{.Seat1Points}}</strong></p>
+          </article>
+        {{end}}
+      </section>
+      {{end}}
+    {{end}}
+
     {{if .Sittings}}
+      <section class="panel" aria-label="House Rummy">
+        <h2>House Rummy</h2>
+      </section>
       {{range .Sittings}}
       <section class="panel wide" aria-label="{{if .InPerson}}In person {{.Started}}{{else}}Sitting started {{.Started}}{{end}}">
         {{if .InPerson}}

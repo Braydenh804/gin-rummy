@@ -1,7 +1,6 @@
 package server
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"log"
@@ -50,6 +49,13 @@ type summaryPage struct {
 	ThemName      string
 	Admin         bool
 	Error         string
+	GameName      string
+	Penalty       bool
+	GameOver      bool
+	Tie           bool
+	WinnerName    string
+	RoundNote     string
+	PenaltyLines  []penaltyLine
 	YourSession   int
 	TheirSession  int
 	YourLifetime  int
@@ -59,6 +65,11 @@ type summaryPage struct {
 	DealerName    string
 	LeaderName    string
 	Last          *roundHand
+}
+
+type penaltyLine struct {
+	Username string
+	Points   int
 }
 
 func (s *Server) startTable(w http.ResponseWriter, r *http.Request) {
@@ -197,6 +208,17 @@ func (s *Server) readyTable(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !seat.Ready && table.BothReady() && len(table.Seats) == spec.Seats {
+		if table.PlaySessionID != 0 {
+			state, err := store.LoadState(s.db, table.PlaySessionID)
+			if err != nil {
+				s.fail(w, err)
+				return
+			}
+			if state.Done {
+				s.writeGate(w, http.StatusUnprocessableEntity, player, "This game is over.")
+				return
+			}
+		}
 		if err := s.dealFrom(table); err != nil {
 			s.tableError(w, player, err)
 			return
@@ -296,7 +318,7 @@ func (s *Server) dealFirst(table store.GameTable) error {
 	if !ok0 || !ok1 || table.DealerID == 0 {
 		return fmt.Errorf("deal: seats")
 	}
-	sitting, err := store.CreateSitting(s.db, seat0, seat1)
+	sitting, err := store.CreateSittingGame(s.db, seat0, seat1, table.GameKey)
 	if err != nil {
 		return err
 	}
@@ -323,6 +345,12 @@ func (s *Server) dealChosen(sitting store.Sitting, table store.GameTable) error 
 	dealer, err := s.chooseDealer(sitting, table)
 	if err != nil {
 		return err
+	}
+	switch table.GameKey {
+	case game.KeyFiveCrowns:
+		return s.dealFive(sitting, table, dealer)
+	case game.KeyPhase10:
+		return s.dealPhase(sitting, table, dealer)
 	}
 	order, err := game.ShuffledDeck()
 	if err != nil {
@@ -396,7 +424,11 @@ func (s *Server) reconcileTable() error {
 				return err
 			}
 		}
-		return store.AdoptSitting(s.db, sitting, game.KeyHouseRummy, status, dealer)
+		key := sitting.GameKey
+		if key == "" {
+			key = game.KeyHouseRummy
+		}
+		return store.AdoptSitting(s.db, sitting, key, status, dealer)
 	}
 	if table.PlaySessionID == sitting.ID && !live && table.Status == store.StatusPlaying {
 		return store.RewindTable(s.db, table.ID, hasHand)
@@ -419,13 +451,13 @@ func (s *Server) writeGate(w http.ResponseWriter, status int, player auth.Player
 		s.fail(w, err)
 		return
 	}
+	key, _, err := store.LiveGame(s.db)
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
 	if sittingOK && live {
-		var snap game.Snapshot
-		if err := json.Unmarshal([]byte(raw), &snap); err != nil {
-			s.fail(w, err)
-			return
-		}
-		s.writeTable(w, status, player, sitting, snap, msg)
+		s.renderLive(w, status, player, sitting, key, raw, msg)
 		return
 	}
 	table, tableOK, err := store.OpenTable(s.db)
@@ -500,6 +532,12 @@ func (s *Server) writeSummary(w http.ResponseWriter, status int, player auth.Pla
 		TheirLifetime: lifetime[theirID],
 	}
 	page.YourReady, page.TheirReady, _ = readyFlags(table, player.ID)
+	if table.GameKey == game.KeyFiveCrowns || table.GameKey == game.KeyPhase10 {
+		s.fillMatchSummary(&page, sitting, table.GameKey)
+		s.render(w, status, s.summary, page)
+		return
+	}
+	page.GameName = "House Rummy"
 	hand, found, err := store.LatestInSession(s.db, sitting.ID)
 	if err != nil {
 		s.fail(w, err)

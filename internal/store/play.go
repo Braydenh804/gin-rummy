@@ -33,6 +33,7 @@ type Sitting struct {
 	Seat1     int64
 	Seat0Name string
 	Seat1Name string
+	GameKey   string
 }
 
 // ScoreRow is one player's result for a finished hand.
@@ -71,11 +72,11 @@ func Players(db *sql.DB) ([]Player, error) {
 func OpenSitting(db *sql.DB) (Sitting, bool, error) {
 	var s Sitting
 	err := db.QueryRow(`
-		SELECT p.id, p.seat0_player_id, p.seat1_player_id, a.username, b.username
+		SELECT p.id, p.seat0_player_id, p.seat1_player_id, a.username, b.username, p.game_key
 		FROM play_sessions p
 		JOIN players a ON a.id = p.seat0_player_id
 		JOIN players b ON b.id = p.seat1_player_id
-		WHERE p.ended_at IS NULL`).Scan(&s.ID, &s.Seat0, &s.Seat1, &s.Seat0Name, &s.Seat1Name)
+		WHERE p.ended_at IS NULL`).Scan(&s.ID, &s.Seat0, &s.Seat1, &s.Seat0Name, &s.Seat1Name, &s.GameKey)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Sitting{}, false, nil
 	}
@@ -101,6 +102,31 @@ func CreateSitting(db *sql.DB, seat0, seat1 Player) (Sitting, error) {
 	return Sitting{
 		ID: id, Seat0: seat0.ID, Seat1: seat1.ID,
 		Seat0Name: seat0.Username, Seat1Name: seat1.Username,
+		GameKey: "house_rummy",
+	}, nil
+}
+
+// CreateSittingGame opens a sitting for one game.
+// gameKey is house_rummy, five_crowns, or phase_10.
+func CreateSittingGame(db *sql.DB, seat0, seat1 Player, gameKey string) (Sitting, error) {
+	if gameKey == "" {
+		gameKey = "house_rummy"
+	}
+	res, err := db.Exec(
+		`INSERT INTO play_sessions (started_at, seat0_player_id, seat1_player_id, game_key) VALUES (?, ?, ?, ?)`,
+		timestamp(), seat0.ID, seat1.ID, gameKey,
+	)
+	if err != nil {
+		return Sitting{}, err
+	}
+	id, err := res.LastInsertId()
+	if err != nil {
+		return Sitting{}, err
+	}
+	return Sitting{
+		ID: id, Seat0: seat0.ID, Seat1: seat1.ID,
+		Seat0Name: seat0.Username, Seat1Name: seat1.Username,
+		GameKey: gameKey,
 	}, nil
 }
 
@@ -124,14 +150,40 @@ func LoadLive(db *sql.DB) (sessionID int64, snapshot string, ok bool, err error)
 
 // SaveLive stores the private snapshot JSON. Callers must not send that JSON to a browser.
 func SaveLive(db *sql.DB, sessionID int64, snapshot string) error {
+	return SaveLiveGame(db, sessionID, "house_rummy", snapshot)
+}
+
+// SaveLiveGame stores the private snapshot for one game.
+// Callers must not send that JSON to a browser.
+func SaveLiveGame(db *sql.DB, sessionID int64, gameKey, snapshot string) error {
+	if gameKey == "" {
+		gameKey = "house_rummy"
+	}
 	_, err := db.Exec(`
-		INSERT INTO live_hand (id, play_session_id, snapshot) VALUES (1, ?, ?)
+		INSERT INTO live_hand (id, play_session_id, game_key, snapshot) VALUES (1, ?, ?, ?)
 		ON CONFLICT(id) DO UPDATE SET
 			play_session_id = excluded.play_session_id,
+			game_key = excluded.game_key,
 			snapshot = excluded.snapshot`,
-		sessionID, snapshot,
+		sessionID, gameKey, snapshot,
 	)
 	return err
+}
+
+// LiveGame returns the game key for the hand in progress.
+func LiveGame(db *sql.DB) (string, bool, error) {
+	var key string
+	err := db.QueryRow(`SELECT game_key FROM live_hand WHERE id = 1`).Scan(&key)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", false, nil
+	}
+	if err != nil {
+		return "", false, err
+	}
+	if key == "" {
+		key = "house_rummy"
+	}
+	return key, true, nil
 }
 
 // RecordResult writes the finished hand and removes the live snapshot.
@@ -177,10 +229,14 @@ func RecordResult(db *sql.DB, sessionID, dealerID int64, end string, wentOut *in
 // The opening balance is prior in-person play. Hands do not change it.
 func Nets(db *sql.DB, sessionID int64) (session, lifetime map[int64]int, err error) {
 	lifetime, err = sumNets(db, `
-		SELECT p.id, p.opening_total + COALESCE(SUM(hs.net), 0)
-		FROM players p
-		LEFT JOIN hand_scores hs ON hs.player_id = p.id
-		GROUP BY p.id`)
+		SELECT p.id, p.opening_total + COALESCE((
+			SELECT SUM(hs.net)
+			FROM hand_scores hs
+			JOIN hands h ON h.id = hs.hand_id
+			JOIN play_sessions ps ON ps.id = h.play_session_id
+			WHERE hs.player_id = p.id AND ps.game_key = 'house_rummy'
+		), 0)
+		FROM players p`)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -201,6 +257,16 @@ func LastDealer(db *sql.DB, sessionID int64) (int64, bool, error) {
 	var id int64
 	err := db.QueryRow(
 		`SELECT dealer_player_id FROM hands WHERE play_session_id = ? ORDER BY id DESC LIMIT 1`,
+		sessionID,
+	).Scan(&id)
+	if err == nil {
+		return id, true, nil
+	}
+	if !errors.Is(err, sql.ErrNoRows) {
+		return 0, false, err
+	}
+	err = db.QueryRow(
+		`SELECT dealer_player_id FROM rounds WHERE play_session_id = ? ORDER BY id DESC LIMIT 1`,
 		sessionID,
 	).Scan(&id)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -564,7 +630,8 @@ func loadHistorySittings(db *sql.DB) ([]SittingHistory, error) {
 		FROM play_sessions p
 		JOIN players a ON a.id = p.seat0_player_id
 		JOIN players b ON b.id = p.seat1_player_id
-		WHERE EXISTS (SELECT 1 FROM hands h WHERE h.play_session_id = p.id)
+		WHERE p.game_key = 'house_rummy'
+		AND EXISTS (SELECT 1 FROM hands h WHERE h.play_session_id = p.id)
 		ORDER BY p.started_at DESC, p.id DESC`)
 	if err != nil {
 		return nil, err

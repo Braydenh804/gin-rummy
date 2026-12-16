@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Phase 10</title>
+  <link rel="stylesheet" href="table.css">
+</head>
+<body class="at-table{{if .Act}} your-turn{{end}}">
+  <div class="shell">
+    <header class="banner">
+      <div class="brand">
+        <h1>Phase 10</h1>
+        <p class="suits" aria-hidden="true"><span class="ink-red">red</span> <span class="ink-yellow">yellow</span> <span class="ink-green">green</span> <span class="ink-blue">blue</span></p>
+      </div>
+      <nav class="nav-links" aria-label="Pages">
+        <a href="/history">History</a>
+        <a href="/settings">Settings</a>
+        {{if .Admin}}<a href="/admin">Admin</a>{{end}}
+        <form method="POST" action="/logout" class="logout"><button type="submit">Log out</button></form>
+      </nav>
+    </header>
+    <main class="page">
+      {{if .Error}}<p class="error" role="alert">{{.Error}}</p>{{end}}
+      <p class="tagline">You: {{.YouPhase}}{{if .YouLaid}}, laid{{end}}. {{.ThemName}}: {{.ThemPhase}}{{if .ThemLaid}}, laid{{end}}.</p>
+      <div class="felt">
+        <section class="opponent" aria-label="Their hand">
+          <h2>{{.ThemName}}</h2>
+          <p class="count-line"><strong>{{.OpponentCount}}</strong> cards</p>
+          <p class="score-line"><span class="score-label">Game</span> <strong>{{.TheirTotal}}</strong></p>
+        </section>
+        <section class="plays theirs" aria-label="Their phase">
+          {{if .TheirGroups}}
+            {{range .TheirGroups}}{{template "phaseGroup" .}}{{end}}
+          {{else}}
+            <p class="empty">No phase laid.</p>
+          {{end}}
+        </section>
+        <div class="middle">
+          <section class="stock" aria-label="Draw pile">
+            <h2>Draw</h2>
+            {{if and .Act (eq .Phase "draw")}}
+              <form method="POST" action="/play/draw">
+                <input type="hidden" name="from" value="stock">
+                <button type="submit" class="stock-back" aria-label="Draw from the stock"></button>
+              </form>
+            {{else if gt .StockCount 0}}
+              <div class="stock-back" aria-hidden="true"></div>
+            {{end}}
+            <p class="count-line"><strong>{{.StockCount}}</strong> cards</p>
+          </section>
+          <section class="discard" aria-label="Discard pile">
+            <h2>Discard</h2>
+            {{if .TopSkip}}<p class="hint">The top card is a skip. It cannot be picked up.</p>{{end}}
+            {{if .Discard}}
+              <div class="pile-row">
+                {{range .Discard}}
+                  {{if and $.Act (eq $.Phase "draw") .Top (not $.TopSkip)}}
+                    <form method="POST" action="/play/draw">
+                      <input type="hidden" name="from" value="discard">
+                      <button type="submit" class="card pile top {{.Color}}" aria-label="Draw the top discard">
+                        {{template "phaseBits" .}}
+                        <span class="badge">Top</span>
+                      </button>
+                    </form>
+                  {{else}}
+                    <div class="card pile{{if .Top}} top{{end}} {{.Color}}{{if eq .Label "Skip"}} skip{{end}}{{if eq .Label "Wild"}} wild{{end}}">
+                      {{template "phaseBits" .}}
+                      {{if .Top}}<span class="badge">Top</span>{{end}}
+                    </div>
+                  {{end}}
+                {{end}}
+              </div>
+            {{else}}
+              <p class="empty">The discard pile is empty.</p>
+            {{end}}
+          </section>
+        </div>
+        <section class="plays yours" aria-label="Your phase">
+          <div class="play-head">
+            <h2 class="who">{{.YouName}}</h2>
+            <p class="score-line"><span class="score-label">Game</span> <strong>{{.YourTotal}}</strong></p>
+          </div>
+          {{if .Draft}}
+            <p class="hint">Held back until you lay the phase.</p>
+            {{range .Draft}}{{template "phaseGroup" .}}{{end}}
+          {{end}}
+          {{if .YourGroups}}
+            {{range .YourGroups}}{{template "phaseGroup" .}}{{end}}
+          {{else if not .Draft}}
+            <p class="empty">Nothing laid this round.</p>
+          {{end}}
+        </section>
+      </div>
+      <section class="your-side{{if .Act}} your-turn{{end}}" aria-label="Your hand">
+        <div class="your-head">
+          <h2>Your hand</h2>
+          <p class="turn-line">{{.Prompt}}</p>
+          <p class="count-line"><strong>{{len .Hand}}</strong> {{if eq (len .Hand) 1}}card{{else}}cards{{end}}</p>
+        </div>
+        {{if .Hand}}
+          <p class="hint">Tap cards, then add them to a group or discard one.</p>
+          <div class="hand-row">
+            {{range .Hand}}
+              <button type="button" class="card yours {{.Color}}{{if eq .Label "Skip"}} skip{{end}}{{if eq .Label "Wild"}} wild{{end}}" data-id="{{.ID}}" aria-pressed="false">
+                {{template "phaseBits" .}}
+              </button>
+            {{end}}
+          </div>
+        {{else}}
+          <p class="empty">Your hand is empty.</p>
+        {{end}}
+        {{if .Wilds}}
+          <div class="wild-row">
+            <p class="hint">For each wild, name the number or the color it stands for.</p>
+            {{range .Wilds}}
+              <label class="wild-as">Wild
+                <select class="as-rank" data-for="{{.ID}}">
+                  {{range $.Numbers}}<option value="{{.Value}}">{{.Label}}</option>{{end}}
+                </select>
+                <select class="as-color" data-for="{{.ID}}">
+                  {{range $.Colors}}<option value="{{.Value}}">{{.Label}}</option>{{end}}
+                </select>
+              </label>
+            {{end}}
+          </div>
+        {{end}}
+      </section>
+      {{if and .Act (eq .Phase "play")}}
+        <section class="actions" aria-label="Moves">
+          {{if not .YouLaid}}
+            <form method="POST" action="/play/lay" class="needs-cards"><input type="hidden" name="kind" value="set"><button type="submit">Add selected as a set</button></form>
+            <form method="POST" action="/play/lay" class="needs-cards"><input type="hidden" name="kind" value="run"><button type="submit">Add selected as a run</button></form>
+            <form method="POST" action="/play/lay" class="needs-cards"><input type="hidden" name="kind" value="color"><button type="submit">Add selected as one color</button></form>
+            <form method="POST" action="/play/lay"><input type="hidden" name="kind" value="commit"><button type="submit">Lay this phase</button></form>
+            <form method="POST" action="/play/lay"><input type="hidden" name="kind" value="clear"><button type="submit">Take the phase back</button></form>
+          {{end}}
+          <form method="POST" action="/play/discard" class="needs-cards needs-one"><button type="submit">Discard the selected card</button></form>
+        </section>
+      {{end}}
+    </main>
+  </div>
+  <script src="refresh.js"></script>
+  <script src="play.js"></script>
+</body>
+</html>
+
+{{define "phaseGroup"}}
+<article class="meld">
+  <h3>{{.Title}}</h3>
+  <div class="meld-row">
+    {{range .Cards}}<div class="card {{.Color}}{{if eq .Label "Wild"}} wild{{end}}">{{template "phaseBits" .}}</div>{{end}}
+  </div>
+  {{if .CanHit}}
+    <form method="POST" action="/play/hit" class="needs-cards">
+      <input type="hidden" name="owner" value="{{.Owner}}">
+      <input type="hidden" name="index" value="{{.Index}}">
+      <button type="submit">Add selected cards here</button>
+    </form>
+  {{end}}
+</article>
+{{end}}
+
+{{define "phaseBits"}}
+<span class="rank">{{.Label}}</span>
+{{if .Symbol}}<span class="suit-name">{{.Symbol}}</span>{{end}}
+{{end}}

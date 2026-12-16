@@ -1059,6 +1059,49 @@ body.at-table .felt .back-stack span:nth-child(3) {
   top: 0;
 }
 
+.wild-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  margin-top: 0.8rem;
+}
+
+.wild-as {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.card.wild {
+  outline: 2px solid var(--gold);
+}
+
+.card.skip {
+  outline: 2px dashed #6b4a2a;
+}
+
+.card.red,
+.ink-red,
+.card.red .suit-name {
+  color: var(--red);
+}
+
+.ink-yellow,
+.card.yellow {
+  color: #8a6a12;
+}
+
+.ink-green,
+.card.green {
+  color: #1f6b3a;
+}
+
+.ink-blue,
+.card.blue {
+  color: #1d4e89;
+}
+
 @media (prefers-reduced-motion: reduce) {
   button.card.selected,
   button.card.pile.playable.armed,

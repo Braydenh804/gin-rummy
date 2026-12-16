@@ -31,6 +31,8 @@ type Server struct {
 	mu       chan struct{}
 	hub      *hub
 	table    *template.Template
+	five     *template.Template
+	phase    *template.Template
 	login    *template.Template
 	setup    *template.Template
 	lobby    *template.Template
@@ -94,6 +96,12 @@ func New(db *sql.DB, webRoot string) (*Server, error) {
 	if s.table, err = template.ParseFiles(filepath.Join(webRoot, "table.html")); err != nil {
 		return nil, err
 	}
+	if s.five, err = template.ParseFiles(filepath.Join(webRoot, "five.html")); err != nil {
+		return nil, err
+	}
+	if s.phase, err = template.ParseFiles(filepath.Join(webRoot, "phase.html")); err != nil {
+		return nil, err
+	}
 	if s.login, err = template.ParseFiles(filepath.Join(webRoot, "login.html")); err != nil {
 		return nil, err
 	}
@@ -153,6 +161,10 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /settings", s.showSettings)
 	s.mux.HandleFunc("POST /settings", s.saveSettings)
 	s.mux.HandleFunc("POST /settings/ace", s.toggleAce)
+	s.mux.HandleFunc("POST /play/draw", s.playDraw)
+	s.mux.HandleFunc("POST /play/lay", s.playLay)
+	s.mux.HandleFunc("POST /play/discard", s.playDiscard)
+	s.mux.HandleFunc("POST /play/hit", s.playHit)
 	s.mux.HandleFunc("POST /draw", s.draw)
 	s.mux.HandleFunc("POST /lay", s.lay)
 	s.mux.HandleFunc("POST /discard", s.discard)
@@ -161,6 +173,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /events", s.events)
 	s.mux.HandleFunc("GET /table.css", s.asset("table.css"))
 	s.mux.HandleFunc("GET /table.js", s.asset("table.js"))
+	s.mux.HandleFunc("GET /play.js", s.asset("play.js"))
 	s.mux.HandleFunc("GET /refresh.js", s.asset("refresh.js"))
 }
 
@@ -504,13 +517,22 @@ func (s *Server) move(w http.ResponseWriter, r *http.Request, fn func(*game.Snap
 }
 
 func (s *Server) reload(w http.ResponseWriter) (game.Snapshot, bool) {
+	key, live, err := store.LiveGame(s.db)
+	if err != nil {
+		s.fail(w, err)
+		return game.Snapshot{}, false
+	}
 	_, raw, ok, err := store.LoadLive(s.db)
 	if err != nil {
 		s.fail(w, err)
 		return game.Snapshot{}, false
 	}
-	if !ok {
+	if !ok || !live {
 		http.Error(w, "No hand is in progress.", http.StatusConflict)
+		return game.Snapshot{}, false
+	}
+	if key != "" && key != game.KeyHouseRummy {
+		http.Error(w, "That move isn't legal.", http.StatusUnprocessableEntity)
 		return game.Snapshot{}, false
 	}
 	var snap game.Snapshot
@@ -527,13 +549,22 @@ func (s *Server) live(w http.ResponseWriter) (store.Sitting, game.Snapshot, bool
 		s.fail(w, err)
 		return store.Sitting{}, game.Snapshot{}, false
 	}
+	key, live, err := store.LiveGame(s.db)
+	if err != nil {
+		s.fail(w, err)
+		return store.Sitting{}, game.Snapshot{}, false
+	}
 	_, raw, ok, err := store.LoadLive(s.db)
 	if err != nil {
 		s.fail(w, err)
 		return store.Sitting{}, game.Snapshot{}, false
 	}
-	if !exists || !ok {
+	if !exists || !ok || !live {
 		http.Error(w, "No hand is in progress.", http.StatusConflict)
+		return store.Sitting{}, game.Snapshot{}, false
+	}
+	if key != "" && key != game.KeyHouseRummy {
+		http.Error(w, "That move isn't legal.", http.StatusUnprocessableEntity)
 		return store.Sitting{}, game.Snapshot{}, false
 	}
 	var snap game.Snapshot
@@ -702,6 +733,15 @@ func (s *Server) seatTotals(sitting store.Sitting) (session, lifetime [2]int) {
 }
 
 func (s *Server) broadcast(sitting store.Sitting) {
+	key, live, err := store.LiveGame(s.db)
+	if err != nil {
+		log.Printf("broadcast skipped")
+		return
+	}
+	if live && key != "" && key != game.KeyHouseRummy {
+		s.broadcastRefresh()
+		return
+	}
 	_, raw, ok, err := store.LoadLive(s.db)
 	if err != nil {
 		log.Printf("broadcast skipped")

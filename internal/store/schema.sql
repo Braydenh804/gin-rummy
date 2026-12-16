@@ -39,7 +39,11 @@ CREATE TABLE IF NOT EXISTS play_sessions (
     seat1_player_id INTEGER NOT NULL REFERENCES players(id),
     -- 1 when the sitting was entered on the history page.
     -- Its hand nets count toward lifetime and do not change opening_total.
-    in_person INTEGER NOT NULL DEFAULT 0
+    in_person INTEGER NOT NULL DEFAULT 0,
+    -- house_rummy, five_crowns, or phase_10. Lifetime uses house_rummy only.
+    game_key TEXT NOT NULL DEFAULT 'house_rummy',
+    -- Round number or phase progress for Five Crowns and Phase 10.
+    state TEXT NOT NULL DEFAULT ''
 );
 
 -- At most one sitting is open. Ended rows store a timestamp, so the
@@ -113,5 +117,26 @@ CREATE TABLE IF NOT EXISTS game_table_seats (
 CREATE TABLE IF NOT EXISTS live_hand (
     id INTEGER PRIMARY KEY CHECK (id = 1),
     play_session_id INTEGER NOT NULL REFERENCES play_sessions(id),
+    game_key TEXT NOT NULL DEFAULT 'house_rummy',
     snapshot TEXT NOT NULL
+);
+
+-- One finished round of Five Crowns or Phase 10.
+-- These points are not House Rummy nets and do not change a lifetime total.
+CREATE TABLE IF NOT EXISTS rounds (
+    id INTEGER PRIMARY KEY,
+    play_session_id INTEGER NOT NULL REFERENCES play_sessions(id),
+    round_no INTEGER NOT NULL,
+    dealer_player_id INTEGER NOT NULL REFERENCES players(id),
+    went_out_player_id INTEGER REFERENCES players(id),
+    finished_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS rounds_play_session ON rounds(play_session_id);
+
+CREATE TABLE IF NOT EXISTS round_scores (
+    round_id INTEGER NOT NULL REFERENCES rounds(id),
+    player_id INTEGER NOT NULL REFERENCES players(id),
+    points INTEGER NOT NULL CHECK (points >= 0),
+    PRIMARY KEY (round_id, player_id)
 );

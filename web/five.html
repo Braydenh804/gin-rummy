@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Five Crowns</title>
+  <link rel="stylesheet" href="table.css">
+</head>
+<body class="at-table{{if .Act}} your-turn{{end}}">
+  <div class="shell">
+    <header class="banner">
+      <div class="brand">
+        <h1>Five Crowns</h1>
+        <p class="suits" aria-hidden="true"><span>★</span> <span class="red">♥</span> <span>♣</span> <span class="red">♦</span> <span>♠</span></p>
+      </div>
+      <nav class="nav-links" aria-label="Pages">
+        <a href="/history">History</a>
+        <a href="/settings">Settings</a>
+        {{if .Admin}}<a href="/admin">Admin</a>{{end}}
+        <form method="POST" action="/logout" class="logout"><button type="submit">Log out</button></form>
+      </nav>
+    </header>
+    <main class="page">
+      {{if .Error}}<p class="error" role="alert">{{.Error}}</p>{{end}}
+      <p class="tagline">Round {{.Round}} of 11. {{.WildLabel}} are wild, and so are jokers.</p>
+      <div class="felt">
+        <section class="opponent" aria-label="Their hand">
+          <h2>{{.ThemName}}</h2>
+          <p class="count-line"><strong>{{.OpponentCount}}</strong> cards</p>
+          <p class="score-line"><span class="score-label">Game</span> <strong>{{.TheirTotal}}</strong></p>
+        </section>
+        <section class="plays theirs" aria-label="Their books and runs">
+          {{if .TheirMelds}}
+            {{range .TheirMelds}}
+              <article class="meld">
+                <h3>{{.Title}}</h3>
+                <div class="meld-row">
+                  {{range .Cards}}{{template "crownFace" .}}{{end}}
+                </div>
+              </article>
+            {{end}}
+          {{else}}
+            <p class="empty">No books or runs laid.</p>
+          {{end}}
+        </section>
+        <div class="middle">
+          <section class="stock" aria-label="Draw pile">
+            <h2>Draw</h2>
+            {{if and .Act (eq .Phase "draw")}}
+              <form method="POST" action="/play/draw">
+                <input type="hidden" name="from" value="stock">
+                <button type="submit" class="stock-back" aria-label="Draw from the stock"></button>
+              </form>
+            {{else if gt .StockCount 0}}
+              <div class="stock-back" aria-hidden="true"></div>
+            {{end}}
+            <p class="count-line"><strong>{{.StockCount}}</strong> cards</p>
+          </section>
+          <section class="discard" aria-label="Discard pile">
+            <h2>Discard</h2>
+            {{if .Discard}}
+              <div class="pile-row">
+                {{range .Discard}}
+                  {{if and $.Act (eq $.Phase "draw") .Top}}
+                    <form method="POST" action="/play/draw">
+                      <input type="hidden" name="from" value="discard">
+                      <button type="submit" class="card pile top{{if .Red}} red{{end}}{{if .Wild}} wild{{end}}" aria-label="Draw the top discard">
+                        {{template "crownBits" .}}
+                        <span class="badge">Top</span>
+                      </button>
+                    </form>
+                  {{else}}
+                    <div class="card pile{{if .Top}} top{{end}}{{if .Red}} red{{end}}{{if .Wild}} wild{{end}}">
+                      {{template "crownBits" .}}
+                      {{if .Top}}<span class="badge">Top</span>{{end}}
+                    </div>
+                  {{end}}
+                {{end}}
+              </div>
+            {{else}}
+              <p class="empty">The discard pile is empty.</p>
+            {{end}}
+          </section>
+        </div>
+        <section class="plays yours" aria-label="Your books and runs">
+          <div class="play-head">
+            <h2 class="who">{{.YouName}}</h2>
+            <p class="score-line"><span class="score-label">Game</span> <strong>{{.YourTotal}}</strong></p>
+          </div>
+          {{if .YourMelds}}
+            {{range .YourMelds}}
+              <article class="meld">
+                <h3>{{.Title}}</h3>
+                <div class="meld-row">
+                  {{range .Cards}}{{template "crownFace" .}}{{end}}
+                </div>
+              </article>
+            {{end}}
+          {{else}}
+            <p class="empty">Nothing laid this turn.</p>
+          {{end}}
+        </section>
+      </div>
+      <section class="your-side{{if .Act}} your-turn{{end}}" aria-label="Your hand">
+        <div class="your-head">
+          <h2>Your hand</h2>
+          <p class="turn-line">{{.Prompt}}</p>
+          <p class="count-line"><strong>{{len .Hand}}</strong> {{if eq (len .Hand) 1}}card{{else}}cards{{end}}</p>
+        </div>
+        {{if .Hand}}
+          <p class="hint">Tap cards, then lay them or discard one.</p>
+          <div class="hand-row">
+            {{range .Hand}}
+              <button type="button" class="card yours{{if .Red}} red{{end}}{{if .Wild}} wild{{end}}" data-id="{{.ID}}" aria-pressed="false">
+                {{template "crownBits" .}}
+              </button>
+            {{end}}
+          </div>
+        {{else}}
+          <p class="empty">Your hand is empty.</p>
+        {{end}}
+        {{if .Wilds}}
+          <div class="wild-row">
+            <p class="hint">For each wild card, name what it stands for.</p>
+            {{range .Wilds}}
+              <label class="wild-as">{{.Label}} {{.Symbol}}
+                <select class="as-rank" data-for="{{.ID}}">
+                  {{range $.RankChoices}}<option value="{{.Value}}">{{.Label}}</option>{{end}}
+                </select>
+                <select class="as-suit" data-for="{{.ID}}">
+                  {{range $.SuitChoices}}<option value="{{.Value}}">{{.Label}}</option>{{end}}
+                </select>
+              </label>
+            {{end}}
+          </div>
+        {{end}}
+      </section>
+      {{if and .Act (eq .Phase "play")}}
+        <section class="actions" aria-label="Moves">
+          <form method="POST" action="/play/lay" class="needs-cards"><input type="hidden" name="kind" value="book"><button type="submit">Lay selected as a book</button></form>
+          <form method="POST" action="/play/lay" class="needs-cards"><input type="hidden" name="kind" value="run"><button type="submit">Lay selected as a run</button></form>
+          <form method="POST" action="/play/lay"><input type="hidden" name="kind" value="clear"><button type="submit">Take the lays back</button></form>
+          <form method="POST" action="/play/discard" class="needs-cards needs-one"><button type="submit">Discard the selected card</button></form>
+        </section>
+      {{end}}
+    </main>
+  </div>
+  <script src="refresh.js"></script>
+  <script src="play.js"></script>
+</body>
+</html>
+
+{{define "crownFace"}}
+<div class="card{{if .Red}} red{{end}}{{if .Wild}} wild{{end}}">{{template "crownBits" .}}</div>
+{{end}}
+
+{{define "crownBits"}}
+<span class="rank">{{.Label}}</span>
+<span class="mark" aria-hidden="true">{{.Symbol}}</span>
+{{end}}

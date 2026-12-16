@@ -18,7 +18,9 @@ import (
 	"github.com/coder/websocket"
 
 	"github.com/Braydenh804/gin-rummy/internal/auth"
+	"github.com/Braydenh804/gin-rummy/internal/fivecrowns"
 	"github.com/Braydenh804/gin-rummy/internal/game"
+	"github.com/Braydenh804/gin-rummy/internal/phase10"
 	"github.com/Braydenh804/gin-rummy/internal/store"
 )
 
@@ -1083,6 +1085,128 @@ func cardHTML(card game.Card) string {
 
 func cardJSON(card game.Card) string {
 	return fmt.Sprintf(`"suit":"%s","rank":"%s"`, card.Suit, card.Rank)
+}
+
+func TestOtherGamesHideTheOtherHand(t *testing.T) {
+	for _, key := range []string{game.KeyFiveCrowns, game.KeyPhase10} {
+		t.Run(key, func(t *testing.T) {
+			ts, db := newTestServer(t)
+			client := &http.Client{CheckRedirect: func(req *http.Request, via []*http.Request) error {
+				return http.ErrUseLastResponse
+			}}
+			ada := signup(t, client, ts.URL, "ada", "password1")
+			bea := signup(t, client, ts.URL, "bea", "password2")
+			lobby := get(t, client, ts.URL+"/", ada)
+			if !strings.Contains(lobby, "Five Crowns") || !strings.Contains(lobby, "Phase 10") || !strings.Contains(lobby, "House Rummy") {
+				t.Fatal("lobby did not list the three games")
+			}
+			startSeated(t, client, db, ts.URL, ada, bea, "ada", key)
+			readyUp(t, client, ts.URL, ada, bea)
+			_, raw, ok, err := store.LoadLive(db)
+			if err != nil || !ok {
+				t.Fatal(err)
+			}
+			liveKey, _, err := store.LiveGame(db)
+			if err != nil || liveKey != key {
+				t.Fatalf("live game %s", liveKey)
+			}
+			adaPage := get(t, client, ts.URL+"/", ada)
+			beaPage := get(t, client, ts.URL+"/", bea)
+			var own, other, stock []string
+			turn := 1
+			if key == game.KeyFiveCrowns {
+				var snap fivecrowns.Snapshot
+				if err := json.Unmarshal([]byte(raw), &snap); err != nil {
+					t.Fatal(err)
+				}
+				if snap.Turn != 1 {
+					t.Fatal("the dealer led")
+				}
+				turn = snap.Turn
+				own, other, stock = idsOf(snap.Hands[0]), idsOf(snap.Hands[1]), idsOf(snap.Stock)
+			} else {
+				var snap phase10.Snapshot
+				if err := json.Unmarshal([]byte(raw), &snap); err != nil {
+					t.Fatal(err)
+				}
+				if snap.Turn != 1 && !(snap.SkipLock != nil && snap.Turn == 0) {
+					t.Fatal("the dealer led without an opening skip")
+				}
+				turn = snap.Turn
+				own, other, stock = phaseIDs(snap.Hands[0]), phaseIDs(snap.Hands[1]), phaseIDs(snap.Stock)
+			}
+			leader := bea
+			if turn == 0 {
+				leader = ada
+			}
+			assertIDsHidden(t, adaPage, append(append([]string{}, other...), stock...))
+			assertIDsHidden(t, beaPage, append(append([]string{}, own...), stock...))
+			if len(own) == 0 || !strings.Contains(adaPage, `data-id="`+own[0]+`"`) {
+				t.Fatal("ada's page hid her own card")
+			}
+			if turn == 1 && strings.Contains(adaPage, `data-id="`+own[0]+`"`) && strings.Contains(beaPage, `data-id="`+own[0]+`"`) {
+				t.Fatal("bea's page showed ada's card")
+			}
+			res := post(t, client, ts.URL+"/draw", leader, url.Values{"from": {"stock"}})
+			if res.StatusCode != http.StatusUnprocessableEntity {
+				t.Fatalf("house rummy draw status %d", res.StatusCode)
+			}
+			res.Body.Close()
+			res = post(t, client, ts.URL+"/play/draw", leader, url.Values{"from": {"stock"}})
+			if res.StatusCode != http.StatusSeeOther {
+				t.Fatalf("draw status %d %s", res.StatusCode, readBody(t, res))
+			}
+			res.Body.Close()
+			if netFor(t, db, "ada") != 0 || netFor(t, db, "bea") != 0 {
+				t.Fatal("the other game changed a house rummy total")
+			}
+		})
+	}
+}
+
+func startSeated(t *testing.T, client *http.Client, db *sql.DB, base string, host, guest *http.Cookie, dealerName, gameKey string) {
+	t.Helper()
+	res := post(t, client, base+"/table/start", host, url.Values{"game": {gameKey}})
+	if res.StatusCode != http.StatusSeeOther {
+		t.Fatalf("start %d %s", res.StatusCode, readBody(t, res))
+	}
+	res.Body.Close()
+	res = post(t, client, base+"/table/join", guest, nil)
+	if res.StatusCode != http.StatusSeeOther {
+		t.Fatalf("join %d %s", res.StatusCode, readBody(t, res))
+	}
+	res.Body.Close()
+	dealerID := playerIDByName(t, db, dealerName)
+	res = post(t, client, base+"/table/dealer", host, url.Values{"dealer": {strconv.FormatInt(dealerID, 10)}})
+	if res.StatusCode != http.StatusSeeOther {
+		t.Fatalf("dealer %d %s", res.StatusCode, readBody(t, res))
+	}
+	res.Body.Close()
+}
+
+func idsOf(cards []fivecrowns.Card) []string {
+	out := make([]string, len(cards))
+	for i, card := range cards {
+		out[i] = card.ID()
+	}
+	return out
+}
+
+func phaseIDs(cards []phase10.Card) []string {
+	out := make([]string, len(cards))
+	for i, card := range cards {
+		out[i] = card.ID()
+	}
+	return out
+}
+
+func assertIDsHidden(t *testing.T, body string, ids []string) {
+	t.Helper()
+	for _, id := range ids {
+		if strings.Contains(body, `data-id="`+id+`"`) {
+			t.Fatalf("secret card %s leaked", id)
+		}
+	}
 }
 
 func cardsEqual(a, b []game.Card) bool {

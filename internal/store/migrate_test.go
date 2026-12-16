@@ -32,6 +32,7 @@ func TestMigrateCreatesTheSchema(t *testing.T) {
 	want := []string{
 		"game_table_seats", "game_tables", "hand_scores", "hands",
 		"live_hand", "login_sessions", "play_sessions", "players",
+		"round_scores", "rounds",
 	}
 	if stringsJoin(names) != stringsJoin(want) {
 		t.Fatalf("tables %v", names)

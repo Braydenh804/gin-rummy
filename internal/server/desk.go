@@ -54,10 +54,31 @@ type historyPage struct {
 	YouName   string
 	Lifetimes []historyTotal
 	Sittings  []historySitting
+	Matches   []historyMatch
 	Admin     bool
 	Seat0Name string
 	Seat1Name string
 	Error     string
+}
+
+type historyMatch struct {
+	Name       string
+	Started    string
+	Ended      string
+	Open       bool
+	Note       string
+	Seat0Name  string
+	Seat1Name  string
+	Seat0Total int
+	Seat1Total int
+	Rounds     []historyMatchRound
+}
+
+type historyMatchRound struct {
+	Label       string
+	WentOut     string
+	Seat0Points int
+	Seat1Points int
 }
 
 type historyTotal struct {
@@ -386,6 +407,11 @@ func (s *Server) writeHistory(w http.ResponseWriter, status int, player auth.Pla
 		s.fail(w, err)
 		return
 	}
+	matches, err := store.RoundHistory(s.db)
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
 	page := historyPage{YouName: player.Username, Admin: isAdmin(player), Error: errMsg}
 	if len(players) == 2 {
 		page.Seat0Name = players[0].Username
@@ -441,7 +467,57 @@ func (s *Server) writeHistory(w http.ResponseWriter, status int, player auth.Pla
 		}
 		page.Sittings = append(page.Sittings, view)
 	}
+	for _, match := range matches {
+		item := historyMatch{
+			Name:       matchTitle(match.GameKey),
+			Started:    formatWhen(match.StartedAt),
+			Ended:      formatWhen(match.EndedAt),
+			Open:       match.Open,
+			Note:       matchNote(match),
+			Seat0Name:  match.Seat0Name,
+			Seat1Name:  match.Seat1Name,
+			Seat0Total: match.Seat0Total,
+			Seat1Total: match.Seat1Total,
+		}
+		for _, round := range match.Rounds {
+			label := "Round " + strconv.Itoa(round.RoundNo)
+			item.Rounds = append(item.Rounds, historyMatchRound{
+				Label:       label,
+				WentOut:     round.WentOutName,
+				Seat0Points: round.Scores[0].Points,
+				Seat1Points: round.Scores[1].Points,
+			})
+		}
+		page.Matches = append(page.Matches, item)
+	}
 	s.render(w, status, s.history, page)
+}
+
+func matchTitle(key string) string {
+	switch key {
+	case "five_crowns":
+		return "Five Crowns"
+	case "phase_10":
+		return "Phase 10"
+	default:
+		return key
+	}
+}
+
+func matchNote(match store.MatchHistory) string {
+	if !match.State.Done {
+		if match.State.Replay {
+			return "Replaying phase 10."
+		}
+		return ""
+	}
+	if match.State.Tie || match.State.Winner == nil {
+		return "Tie."
+	}
+	if *match.State.Winner == 1 {
+		return match.Seat1Name + " won."
+	}
+	return match.Seat0Name + " won."
 }
 
 // adminUsername is the only account that can open Admin.

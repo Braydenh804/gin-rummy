@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>House Rummy</title>
+  <title>{{if .GameName}}{{.GameName}}{{else}}House Rummy{{end}}</title>
   <link rel="stylesheet" href="table.css">
 </head>
 <body>
@@ -11,10 +11,10 @@
     <header class="banner">
       <div class="title-block">
         <div class="brand">
-          <h1>House Rummy</h1>
+          <h1>{{if .GameName}}{{.GameName}}{{else}}House Rummy{{end}}</h1>
           <p class="suits" aria-hidden="true"><span class="red">♥</span> <span>♣</span> <span class="red">♦</span> <span>♠</span></p>
         </div>
-        <p class="tagline">The hand is over.</p>
+        <p class="tagline">{{if .GameOver}}The game is over.{{else if .Penalty}}The round is over.{{else}}The hand is over.{{end}}</p>
       </div>
       <nav class="nav-links" aria-label="Pages">
         <a href="/history">History</a>
@@ -24,8 +24,39 @@
       </nav>
     </header>
     <section class="panel wide" aria-label="Hand summary">
-      <h2>This hand</h2>
       {{if .Error}}<p class="error" role="alert">{{.Error}}</p>{{end}}
+      {{if .Penalty}}
+        <h2>This round</h2>
+        {{if .RoundNote}}<p>{{.RoundNote}}</p>{{end}}
+        {{range .PenaltyLines}}
+          <p class="score-line"><span class="score-label">{{.Username}}</span> <strong>{{.Points}}</strong></p>
+        {{end}}
+        {{if .GameOver}}
+          {{if .Tie}}<p>It's a tie.</p>{{else}}<p>{{.WinnerName}} wins.</p>{{end}}
+        {{else}}
+          <p>Next round: {{.DealerName}} deals. {{.LeaderName}} goes first.</p>
+        {{end}}
+        <h2>{{.YouName}}</h2>
+        <p class="score-line"><span class="score-label">Game</span> <strong class="session-total">{{.YourSession}}</strong></p>
+        <h2>{{.ThemName}}</h2>
+        <p class="score-line"><span class="score-label">Game</span> <strong class="session-total">{{.TheirSession}}</strong></p>
+        {{if not .GameOver}}
+          <form method="POST" action="/table/ready">
+            <button type="submit">{{if .YourReady}}Not ready{{else}}Ready for the next round{{end}}</button>
+          </form>
+          {{if and .YourReady .TheirReady}}
+            <p class="ready-line">Both of you are ready.</p>
+          {{else if .YourReady}}
+            <p class="ready-line">You are ready. Waiting for {{.ThemName}}.</p>
+          {{else if .TheirReady}}
+            <p class="ready-line">{{.ThemName}} is ready.</p>
+          {{else}}
+            <p>The next round starts when you are both ready.</p>
+          {{end}}
+        {{end}}
+        <form method="POST" action="/sit/end"><button type="submit">{{if .GameOver}}Back to the lobby{{else}}End this game{{end}}</button></form>
+      {{else}}
+      <h2>This hand</h2>
       {{if .Last}}
         <article class="hand-record" aria-label="Last hand">
           <p>{{if .Last.Stalemate}}Stalemate.{{else}}{{.Last.WentOutName}} went out.{{end}}</p>
@@ -57,6 +88,7 @@
         <p>The next hand starts when you are both ready.</p>
       {{end}}
       <form method="POST" action="/sit/end"><button type="submit">End this sitting</button></form>
+      {{end}}
     </section>
   </div>
   <script src="refresh.js"></script>

@@ -52,6 +52,15 @@ func Migrate(db *sql.DB) error {
 	if err := addColumn(db, "play_sessions", "in_person", "INTEGER NOT NULL DEFAULT 0"); err != nil {
 		return err
 	}
+	if err := addColumn(db, "play_sessions", "game_key", "TEXT NOT NULL DEFAULT 'house_rummy'"); err != nil {
+		return err
+	}
+	if err := addColumn(db, "play_sessions", "state", "TEXT NOT NULL DEFAULT ''"); err != nil {
+		return err
+	}
+	if err := addColumn(db, "live_hand", "game_key", "TEXT NOT NULL DEFAULT 'house_rummy'"); err != nil {
+		return err
+	}
 	stats := []struct{ name, def string }{
 		{"stock_draws", "INTEGER NOT NULL DEFAULT 0"},
 		{"discard_draws", "INTEGER NOT NULL DEFAULT 0"},
