@@ -29,6 +29,23 @@
     </section>
     {{end}}
 
+    <section class="panel" aria-label="Accounts">
+      <h2>Accounts</h2>
+      <p>Someone who finds the site can log in. They cannot create an account. Set a username and a starting password here, then tell them both. They can change the password after they log in.</p>
+      <form method="POST" action="/admin/accounts" class="stack" autocomplete="off">
+        <label>Username
+          <input name="username" maxlength="32" required autocomplete="off">
+        </label>
+        <label>Starting password
+          <input name="password" type="password" minlength="8" required autocomplete="new-password">
+        </label>
+        <label>Starting password again
+          <input name="confirm" type="password" minlength="8" required autocomplete="new-password">
+        </label>
+        <button type="submit">Create account</button>
+      </form>
+    </section>
+
     <section class="panel" aria-label="Usernames">
       <h2>Usernames</h2>
       <form method="POST" action="/admin/usernames" class="stack">
@@ -39,6 +56,26 @@
         {{end}}
         <button type="submit">Save usernames</button>
       </form>
+    </section>
+
+    <section class="panel" aria-label="Passwords">
+      <h2>Passwords</h2>
+      <p>Use this when someone forgets a password. Other sign-ins for that account are ended, and they log in with the new password.</p>
+      {{range .Players}}
+      <form method="POST" action="/admin/password" class="stack">
+        <fieldset>
+          <legend>{{.Username}}</legend>
+          <input type="hidden" name="player" value="{{.ID}}">
+          <label>New password
+            <input name="password" type="password" minlength="8" required autocomplete="new-password">
+          </label>
+          <label>New password again
+            <input name="confirm" type="password" minlength="8" required autocomplete="new-password">
+          </label>
+          <button type="submit">Reset password</button>
+        </fieldset>
+      </form>
+      {{end}}
     </section>
 
     <section class="panel" aria-label="Hand on the table">

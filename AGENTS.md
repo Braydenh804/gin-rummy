@@ -33,9 +33,9 @@ Keep the session secret in the environment, not in git. Keep the SQLite file out
 
 ## Accounts and scores
 
-There are exactly two player accounts, created in a first-run setup. After both exist, that setup is closed. There is no public registration. Each browser logs in as one of those two players.
+The first two player accounts are created in a first-run setup. After both exist, that setup is closed. Later accounts are created by the admin. There is no public registration. A player can change their own password. The admin can reset a password, which ends that player's login sessions.
 
-A table is a joinable list of seats for one game. These two accounts are the only players for now, so more accounts can join a table later without a new lobby.
+A table is a joinable list of seats for one game. Any of these accounts can join a table. A table still seats the number of players that game needs.
 
 Use two different words for "session":
 

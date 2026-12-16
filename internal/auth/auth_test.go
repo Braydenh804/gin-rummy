@@ -64,11 +64,18 @@ func TestAccounts(t *testing.T) {
 		if err == nil || !strings.Contains(err.Error(), "setup is closed") {
 			t.Fatalf("third player: %v", err)
 		}
+		cy, err := AddPlayer(db, "  cy  ", "long-enough-password")
+		if err != nil || cy.Username != "cy" {
+			t.Fatalf("add player %+v %v", cy, err)
+		}
+		if _, err := AddPlayer(db, "cy", "another-password"); err == nil || !strings.Contains(err.Error(), "already taken") {
+			t.Fatalf("duplicate add: %v", err)
+		}
 		var n int
 		if err := db.QueryRow(`SELECT COUNT(*) FROM players`).Scan(&n); err != nil {
 			t.Fatal(err)
 		}
-		if n != 2 {
+		if n != 3 {
 			t.Fatalf("players %d", n)
 		}
 	})
@@ -208,6 +215,71 @@ func TestAccounts(t *testing.T) {
 			t.Fatal("unknown token was accepted")
 		}
 	})
+}
+
+func TestPasswords(t *testing.T) {
+	t.Setenv("SESSION_SECRET", "test-session-secret")
+	db := openAuthDB(t)
+	ada, err := CreatePlayer(db, "ada", "password1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := CreatePlayer(db, "bea", "password2"); err != nil {
+		t.Fatal(err)
+	}
+	cy, err := AddPlayer(db, "cy", "password3x")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if err := SetPassword(db, cy.ID, "short"); err == nil || !strings.Contains(err.Error(), "shorter than 8") {
+		t.Fatalf("short reset: %v", err)
+	}
+	if err := SetPassword(db, 999, "long-enough"); err == nil || !strings.Contains(err.Error(), "not found") {
+		t.Fatalf("missing account: %v", err)
+	}
+	if _, err := Authenticate(db, "cy", "password3x"); err != nil {
+		t.Fatal(err)
+	}
+	if err := SetPassword(db, cy.ID, "reset-password"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Authenticate(db, "cy", "password3x"); err == nil {
+		t.Fatal("old password still worked")
+	}
+	if got, err := Authenticate(db, "cy", "reset-password"); err != nil || got.ID != cy.ID {
+		t.Fatalf("reset login %+v %v", got, err)
+	}
+
+	token, err := CreateSession(db, cy.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := RevokePlayer(db, cy.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := PlayerFromToken(db, token); err == nil {
+		t.Fatal("revoked account session was accepted")
+	}
+
+	if err := ChangePassword(db, ada.ID, "wrong-pass", "brand-new-password"); err == nil || !strings.Contains(err.Error(), "current password") {
+		t.Fatalf("wrong current: %v", err)
+	}
+	if _, err := Authenticate(db, "ada", "password1"); err != nil {
+		t.Fatal("rejected change replaced the password")
+	}
+	if err := ChangePassword(db, ada.ID, "password1", "short"); err == nil || !strings.Contains(err.Error(), "shorter than 8") {
+		t.Fatalf("short change: %v", err)
+	}
+	if err := ChangePassword(db, ada.ID, "password1", "brand-new-password"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Authenticate(db, "ada", "password1"); err == nil {
+		t.Fatal("old password still worked after a change")
+	}
+	if got, err := Authenticate(db, "ada", "brand-new-password"); err != nil || got.ID != ada.ID {
+		t.Fatalf("changed login %+v %v", got, err)
+	}
 }
 
 func TestRenamePlayers(t *testing.T) {

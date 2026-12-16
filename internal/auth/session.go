@@ -84,6 +84,12 @@ func Revoke(db *sql.DB, rawToken string) error {
 	return err
 }
 
+// RevokePlayer deletes every login session for that account.
+func RevokePlayer(db *sql.DB, playerID int64) error {
+	_, err := db.Exec(`DELETE FROM login_sessions WHERE player_id = ?`, playerID)
+	return err
+}
+
 // SessionCookie is the login session cookie for the raw token.
 func SessionCookie(rawToken string) *http.Cookie {
 	return &http.Cookie{

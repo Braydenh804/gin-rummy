@@ -130,6 +130,75 @@ func (s *Server) showAdmin(w http.ResponseWriter, r *http.Request) {
 	s.writeAdmin(w, http.StatusOK, player, "", adminNote(r.URL.Query().Get("note")))
 }
 
+func (s *Server) createAccount(w http.ResponseWriter, r *http.Request) {
+	player, ok := s.requireAdmin(w, r)
+	if !ok {
+		return
+	}
+	if err := r.ParseForm(); err != nil {
+		s.fail(w, err)
+		return
+	}
+	password := r.PostForm.Get("password")
+	if password != r.PostForm.Get("confirm") {
+		unlock := s.lock()
+		defer unlock()
+		s.writeAdmin(w, http.StatusUnprocessableEntity, player, "Those passwords do not match.", "")
+		return
+	}
+	unlock := s.lock()
+	defer unlock()
+	if _, err := auth.AddPlayer(s.db, r.PostForm.Get("username"), password); err != nil {
+		s.writeAdmin(w, http.StatusUnprocessableEntity, player, setupMessage(err), "")
+		return
+	}
+	http.Redirect(w, r, "/admin?note=created", http.StatusSeeOther)
+}
+
+func (s *Server) resetPassword(w http.ResponseWriter, r *http.Request) {
+	player, ok := s.requireAdmin(w, r)
+	if !ok {
+		return
+	}
+	if err := r.ParseForm(); err != nil {
+		s.fail(w, err)
+		return
+	}
+	password := r.PostForm.Get("password")
+	if password != r.PostForm.Get("confirm") {
+		unlock := s.lock()
+		defer unlock()
+		s.writeAdmin(w, http.StatusUnprocessableEntity, player, "Those passwords do not match.", "")
+		return
+	}
+	id, err := strconv.ParseInt(strings.TrimSpace(r.PostForm.Get("player")), 10, 64)
+	if err != nil || id <= 0 {
+		unlock := s.lock()
+		defer unlock()
+		s.writeAdmin(w, http.StatusUnprocessableEntity, player, "That account was not found.", "")
+		return
+	}
+	unlock := s.lock()
+	defer unlock()
+	if err := auth.SetPassword(s.db, id, password); err != nil {
+		s.writeAdmin(w, http.StatusUnprocessableEntity, player, accountMessage(err), "")
+		return
+	}
+	if err := auth.RevokePlayer(s.db, id); err != nil {
+		s.fail(w, err)
+		return
+	}
+	if id == player.ID {
+		if err := s.startSession(w, player.ID); err != nil {
+			s.fail(w, err)
+			return
+		}
+	} else {
+		s.hub.send(id, []byte(`{"refresh":true}`))
+	}
+	http.Redirect(w, r, "/admin?note=password", http.StatusSeeOther)
+}
+
 func (s *Server) renamePlayers(w http.ResponseWriter, r *http.Request) {
 	player, ok := s.requireAdmin(w, r)
 	if !ok {
@@ -281,7 +350,8 @@ func (s *Server) importHistory(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, err)
 		return
 	}
-	if len(players) != 2 {
+	// In-person House Rummy stays with the two accounts created at setup.
+	if len(players) < 2 {
 		s.writeHistory(w, http.StatusUnprocessableEntity, player, "That sitting was not saved.")
 		return
 	}
@@ -413,7 +483,7 @@ func (s *Server) writeHistory(w http.ResponseWriter, status int, player auth.Pla
 		return
 	}
 	page := historyPage{YouName: player.Username, Admin: isAdmin(player), Error: errMsg}
-	if len(players) == 2 {
+	if len(players) >= 2 {
 		page.Seat0Name = players[0].Username
 		page.Seat1Name = players[1].Username
 	}
@@ -562,12 +632,29 @@ func adminNote(code string) string {
 	switch code {
 	case "names":
 		return "Usernames saved."
+	case "created":
+		return "Account created. They can log in with that username and password."
+	case "password":
+		return "Password reset. Other sign-ins for that account were ended."
 	case "reset":
 		return "The hand on the table was thrown away."
 	case "scores":
 		return "The last hand's scores were saved."
 	default:
 		return ""
+	}
+}
+
+func accountMessage(err error) string {
+	if err == nil {
+		return ""
+	}
+	text := err.Error()
+	switch {
+	case strings.Contains(text, "password"), strings.Contains(text, "username"), strings.Contains(text, "account"):
+		return text
+	default:
+		return "That password was not saved."
 	}
 }
 

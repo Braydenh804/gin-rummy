@@ -1,4 +1,6 @@
-// Package auth creates the two player accounts and their login sessions.
+// Package auth creates player accounts and their login sessions.
+// The public setup form creates the first two accounts and then closes.
+// Later accounts are created by the admin. There is no public registration.
 // A login session is the cookie that proves which player a browser is.
 // A play session is a sitting of hands and is not created here.
 package auth
@@ -21,18 +23,20 @@ const (
 )
 
 var (
-	errUsernameEmpty  = errors.New("username is empty")
-	errUsernameLong   = errors.New("username is longer than 32 bytes")
-	errPasswordShort  = errors.New("password is shorter than 8 bytes")
-	errUsernameTaken  = errors.New("username is already taken")
-	errSetupClosed    = errors.New("setup is closed")
-	errAuthFailed     = errors.New("invalid username or password")
-	errSecretMissing  = errors.New("SESSION_SECRET is empty")
-	errUnknownSession = errors.New("unknown session")
-	errSessionExpired = errors.New("session expired")
+	errUsernameEmpty   = errors.New("username is empty")
+	errUsernameLong    = errors.New("username is longer than 32 bytes")
+	errPasswordShort   = errors.New("password is shorter than 8 bytes")
+	errUsernameTaken   = errors.New("username is already taken")
+	errSetupClosed     = errors.New("setup is closed")
+	errAuthFailed      = errors.New("invalid username or password")
+	errCurrentPassword = errors.New("current password is wrong")
+	errUnknownPlayer   = errors.New("that account was not found")
+	errSecretMissing   = errors.New("SESSION_SECRET is empty")
+	errUnknownSession  = errors.New("unknown session")
+	errSessionExpired  = errors.New("session expired")
 )
 
-// Player is one of the two accounts created during first-run setup.
+// Player is an account that can log in.
 type Player struct {
 	ID       int64
 	Username string
@@ -49,8 +53,25 @@ func SetupOpen(db *sql.DB) (bool, error) {
 }
 
 // CreatePlayer trims the username, stores an argon2id hash, and inserts the account.
-// The third player is refused. Passwords shorter than 8 bytes are refused.
+// It refuses a player once two accounts exist. Passwords shorter than 8 bytes are refused.
 func CreatePlayer(db *sql.DB, username, password string) (Player, error) {
+	open, err := SetupOpen(db)
+	if err != nil {
+		return Player{}, err
+	}
+	if !open {
+		return Player{}, errSetupClosed
+	}
+	return insertPlayer(db, username, password)
+}
+
+// AddPlayer stores an account created by the admin.
+// It does not reopen public setup. The same username and password rules apply.
+func AddPlayer(db *sql.DB, username, password string) (Player, error) {
+	return insertPlayer(db, username, password)
+}
+
+func insertPlayer(db *sql.DB, username, password string) (Player, error) {
 	username = strings.TrimSpace(username)
 	if username == "" {
 		return Player{}, errUsernameEmpty
@@ -60,14 +81,6 @@ func CreatePlayer(db *sql.DB, username, password string) (Player, error) {
 	}
 	if len(password) < 8 {
 		return Player{}, errPasswordShort
-	}
-
-	open, err := SetupOpen(db)
-	if err != nil {
-		return Player{}, err
-	}
-	if !open {
-		return Player{}, errSetupClosed
 	}
 
 	hash, err := hashPassword(password)
@@ -92,6 +105,59 @@ func CreatePlayer(db *sql.DB, username, password string) (Player, error) {
 		return Player{}, err
 	}
 	return Player{ID: id, Username: username}, nil
+}
+
+// SetPassword replaces an account's password. It does not check the old one.
+func SetPassword(db *sql.DB, playerID int64, password string) error {
+	if playerID <= 0 {
+		return errUnknownPlayer
+	}
+	if len(password) < 8 {
+		return errPasswordShort
+	}
+	var n int
+	if err := db.QueryRow(`SELECT COUNT(*) FROM players WHERE id = ?`, playerID).Scan(&n); err != nil {
+		return err
+	}
+	if n != 1 {
+		return errUnknownPlayer
+	}
+	hash, err := hashPassword(password)
+	if err != nil {
+		return err
+	}
+	res, err := db.Exec(`UPDATE players SET password_hash = ? WHERE id = ?`, hash, playerID)
+	if err != nil {
+		return err
+	}
+	updated, err := res.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if updated != 1 {
+		return errUnknownPlayer
+	}
+	return nil
+}
+
+// ChangePassword checks the current password, then stores a new one.
+// A wrong current password leaves the stored hash unchanged.
+func ChangePassword(db *sql.DB, playerID int64, current, next string) error {
+	if len(next) < 8 {
+		return errPasswordShort
+	}
+	var hash string
+	err := db.QueryRow(`SELECT password_hash FROM players WHERE id = ?`, playerID).Scan(&hash)
+	if errors.Is(err, sql.ErrNoRows) {
+		return errUnknownPlayer
+	}
+	if err != nil {
+		return err
+	}
+	if err := verifyPassword(current, hash); err != nil {
+		return errCurrentPassword
+	}
+	return SetPassword(db, playerID, next)
 }
 
 // Authenticate checks the username and password.

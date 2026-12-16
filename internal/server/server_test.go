@@ -736,6 +736,200 @@ func TestChooseDealerAndSharedStart(t *testing.T) {
 	}
 }
 
+func TestInviteAccounts(t *testing.T) {
+	ts, db := newTestServer(t)
+	client := &http.Client{CheckRedirect: func(req *http.Request, via []*http.Request) error {
+		return http.ErrUseLastResponse
+	}}
+	admin := signup(t, client, ts.URL, "Brayden", "password1")
+	other := signup(t, client, ts.URL, "Natalie", "password2")
+
+	loginPage := get(t, client, ts.URL+"/login", admin)
+	if strings.Contains(loginPage, `action="/setup"`) || strings.Contains(strings.ToLower(loginPage), "sign up") {
+		t.Fatal("login page offered registration")
+	}
+	closed := get(t, client, ts.URL+"/setup", admin)
+	if !strings.Contains(closed, "Setup is closed.") || strings.Contains(closed, "<form") {
+		t.Fatal("setup stayed open")
+	}
+	res := post(t, client, ts.URL+"/setup", nil, url.Values{
+		"username": {"Casey"},
+		"password": {"password3"},
+	})
+	if res.StatusCode != http.StatusUnprocessableEntity || !strings.Contains(readBody(t, res), "setup is closed") {
+		t.Fatalf("public signup %d", res.StatusCode)
+	}
+	var createdEarly int
+	if err := db.QueryRow(`SELECT COUNT(*) FROM players WHERE username = ?`, "Casey").Scan(&createdEarly); err != nil {
+		t.Fatal(err)
+	}
+	if createdEarly != 0 {
+		t.Fatal("public signup created an account")
+	}
+
+	page := get(t, client, ts.URL+"/admin", admin)
+	if !strings.Contains(page, "Create account") || !strings.Contains(page, "Reset password") || !strings.Contains(page, `action="/admin/accounts"`) {
+		t.Fatal("admin page did not offer accounts")
+	}
+	denied := getStatus(t, client, ts.URL+"/admin", other)
+	if denied.StatusCode != http.StatusForbidden {
+		t.Fatalf("natalie admin %d", denied.StatusCode)
+	}
+	denied.Body.Close()
+
+	res = post(t, client, ts.URL+"/admin/accounts", other, url.Values{
+		"username": {"Casey"},
+		"password": {"password3"},
+		"confirm":  {"password3"},
+	})
+	if res.StatusCode != http.StatusForbidden {
+		t.Fatalf("natalie create %d", res.StatusCode)
+	}
+	res.Body.Close()
+	res = post(t, client, ts.URL+"/admin/accounts", admin, url.Values{
+		"username": {"Casey"},
+		"password": {"password3"},
+		"confirm":  {"nope-nope"},
+	})
+	if res.StatusCode != http.StatusUnprocessableEntity || !strings.Contains(readBody(t, res), "do not match") {
+		t.Fatalf("mismatch %d", res.StatusCode)
+	}
+	res = post(t, client, ts.URL+"/admin/accounts", admin, url.Values{
+		"username": {"Casey"},
+		"password": {"short"},
+		"confirm":  {"short"},
+	})
+	if res.StatusCode != http.StatusUnprocessableEntity || !strings.Contains(readBody(t, res), "shorter than 8") {
+		t.Fatalf("short password %d", res.StatusCode)
+	}
+	const starter = "river-lamp-42"
+	res = post(t, client, ts.URL+"/admin/accounts", admin, url.Values{
+		"username": {"Casey"},
+		"password": {starter},
+		"confirm":  {starter},
+	})
+	if res.StatusCode != http.StatusSeeOther || res.Header.Get("Location") != "/admin?note=created" {
+		t.Fatalf("create %d %s", res.StatusCode, res.Header.Get("Location"))
+	}
+	res.Body.Close()
+	created := get(t, client, ts.URL+"/admin?note=created", admin)
+	if !strings.Contains(created, "Account created.") || strings.Contains(created, starter) {
+		t.Fatal("admin page leaked the password or skipped the note")
+	}
+	caseyID := playerIDByName(t, db, "Casey")
+	if caseyID == 0 {
+		t.Fatal("account was not stored")
+	}
+
+	guest := loginAs(t, client, ts.URL, "Casey", starter)
+	settings := get(t, client, ts.URL+"/settings", guest)
+	if !strings.Contains(settings, `action="/settings/password"`) || strings.Contains(settings, `href="/admin"`) {
+		t.Fatal("settings hid the password form or showed admin")
+	}
+	res = post(t, client, ts.URL+"/settings/password", guest, url.Values{
+		"current":  {starter},
+		"password": {"different-password"},
+		"confirm":  {"not-the-same"},
+	})
+	if res.StatusCode != http.StatusUnprocessableEntity || !strings.Contains(readBody(t, res), "do not match") {
+		t.Fatalf("change mismatch %d", res.StatusCode)
+	}
+	res = post(t, client, ts.URL+"/settings/password", guest, url.Values{
+		"current":  {"wrong-password"},
+		"password": {"different-password"},
+		"confirm":  {"different-password"},
+	})
+	if res.StatusCode != http.StatusUnprocessableEntity || !strings.Contains(readBody(t, res), "current password is wrong") {
+		t.Fatalf("wrong current %d", res.StatusCode)
+	}
+	still := loginAs(t, client, ts.URL, "Casey", starter)
+	res = post(t, client, ts.URL+"/settings/password", still, url.Values{
+		"current":  {starter},
+		"password": {"different-password"},
+		"confirm":  {"different-password"},
+	})
+	if res.StatusCode != http.StatusSeeOther || res.Header.Get("Location") != "/settings?note=password" {
+		t.Fatalf("change %d %s", res.StatusCode, res.Header.Get("Location"))
+	}
+	var next *http.Cookie
+	for _, cookie := range res.Cookies() {
+		if cookie.Name == auth.CookieName {
+			next = cookie
+		}
+	}
+	res.Body.Close()
+	if next == nil {
+		t.Fatal("password change did not keep this browser logged in")
+	}
+	changed := get(t, client, ts.URL+"/settings?note=password", next)
+	if !strings.Contains(changed, "Password changed.") {
+		t.Fatal("settings did not confirm the new password")
+	}
+	assertLoginRedirect(t, getStatus(t, client, ts.URL+"/settings", still))
+	res = post(t, client, ts.URL+"/login", nil, url.Values{"username": {"Casey"}, "password": {starter}})
+	if res.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("old password logged in %d", res.StatusCode)
+	}
+	res.Body.Close()
+
+	guest = loginAs(t, client, ts.URL, "Casey", "different-password")
+	res = post(t, client, ts.URL+"/admin/password", other, url.Values{
+		"player":   {fmt.Sprintf("%d", caseyID)},
+		"password": {"fresh-password"},
+		"confirm":  {"fresh-password"},
+	})
+	if res.StatusCode != http.StatusForbidden {
+		t.Fatalf("natalie reset %d", res.StatusCode)
+	}
+	res.Body.Close()
+	res = post(t, client, ts.URL+"/admin/password", admin, url.Values{
+		"player":   {fmt.Sprintf("%d", caseyID)},
+		"password": {"fresh-password"},
+		"confirm":  {"fresh-password"},
+	})
+	if res.StatusCode != http.StatusSeeOther || res.Header.Get("Location") != "/admin?note=password" {
+		t.Fatalf("reset %d %s", res.StatusCode, res.Header.Get("Location"))
+	}
+	res.Body.Close()
+	resetPage := get(t, client, ts.URL+"/admin?note=password", admin)
+	if !strings.Contains(resetPage, "Password reset.") || strings.Contains(resetPage, "fresh-password") {
+		t.Fatal("admin page leaked the reset password or skipped the note")
+	}
+	assertLoginRedirect(t, getStatus(t, client, ts.URL+"/", guest))
+	res = post(t, client, ts.URL+"/login", nil, url.Values{"username": {"Casey"}, "password": {"different-password"}})
+	if res.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("password from before the reset logged in %d", res.StatusCode)
+	}
+	res.Body.Close()
+	guest = loginAs(t, client, ts.URL, "Casey", "fresh-password")
+	if !strings.Contains(get(t, client, ts.URL+"/history", guest), "Lifetime") {
+		t.Fatal("reset account could not open history")
+	}
+	history := get(t, client, ts.URL+"/history", admin)
+	if !strings.Contains(history, "Brayden") || !strings.Contains(history, "Natalie") {
+		t.Fatal("adding an account hid the original players")
+	}
+}
+
+func loginAs(t *testing.T, client *http.Client, base, username, password string) *http.Cookie {
+	t.Helper()
+	res := post(t, client, base+"/login", nil, url.Values{
+		"username": {username},
+		"password": {password},
+	})
+	if res.StatusCode != http.StatusSeeOther {
+		t.Fatalf("login %s: %d %s", username, res.StatusCode, readBody(t, res))
+	}
+	for _, cookie := range res.Cookies() {
+		if cookie.Name == auth.CookieName {
+			res.Body.Close()
+			return cookie
+		}
+	}
+	t.Fatalf("login %s did not set a session", username)
+	return nil
+}
+
 func signup(t *testing.T, client *http.Client, base, username, password string) *http.Cookie {
 	t.Helper()
 	res := post(t, client, base+"/setup", nil, url.Values{

@@ -13,13 +13,8 @@ CREATE TABLE IF NOT EXISTS players (
     prefs TEXT NOT NULL DEFAULT ''
 );
 
--- Setup creates two players and then closes. The trigger is the backstop.
-CREATE TRIGGER IF NOT EXISTS players_max_two
-BEFORE INSERT ON players
-WHEN (SELECT COUNT(*) FROM players) >= 2
-BEGIN
-    SELECT RAISE(ABORT, 'only two players');
-END;
+-- The first two accounts are created in setup. Later accounts are
+-- created by the admin. Usernames stay unique. There is no public registration.
 
 CREATE TABLE IF NOT EXISTS login_sessions (
     id INTEGER PRIMARY KEY,

@@ -73,6 +73,10 @@ func Migrate(db *sql.DB) error {
 			return err
 		}
 	}
+	// Older databases stopped at two accounts. The admin creates later ones.
+	if _, err := db.Exec(`DROP TRIGGER IF EXISTS players_max_two`); err != nil {
+		return err
+	}
 	return nil
 }
 

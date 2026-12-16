@@ -52,6 +52,39 @@ func (s *Server) saveSettings(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, "/settings?note=saved", http.StatusSeeOther)
 }
 
+func (s *Server) changePassword(w http.ResponseWriter, r *http.Request) {
+	player, ok := s.signedIn(w, r)
+	if !ok {
+		return
+	}
+	if err := r.ParseForm(); err != nil {
+		s.fail(w, err)
+		return
+	}
+	password := r.PostForm.Get("password")
+	if password != r.PostForm.Get("confirm") {
+		unlock := s.lock()
+		defer unlock()
+		s.writeSettings(w, http.StatusUnprocessableEntity, player, "", "Those passwords do not match.")
+		return
+	}
+	unlock := s.lock()
+	defer unlock()
+	if err := auth.ChangePassword(s.db, player.ID, r.PostForm.Get("current"), password); err != nil {
+		s.writeSettings(w, http.StatusUnprocessableEntity, player, "", accountMessage(err))
+		return
+	}
+	if err := auth.RevokePlayer(s.db, player.ID); err != nil {
+		s.fail(w, err)
+		return
+	}
+	if err := s.startSession(w, player.ID); err != nil {
+		s.fail(w, err)
+		return
+	}
+	http.Redirect(w, r, "/settings?note=password", http.StatusSeeOther)
+}
+
 func (s *Server) toggleAce(w http.ResponseWriter, r *http.Request) {
 	player, ok := s.signedIn(w, r)
 	if !ok {
@@ -118,9 +151,12 @@ func (s *Server) writeSettings(w http.ResponseWriter, status int, player auth.Pl
 		s.fail(w, err)
 		return
 	}
-	if note == "saved" {
+	switch note {
+	case "saved":
 		note = "Settings saved."
-	} else {
+	case "password":
+		note = "Password changed."
+	default:
 		note = ""
 	}
 	s.render(w, status, s.settings, settingsPage{

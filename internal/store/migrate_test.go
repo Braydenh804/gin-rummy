@@ -93,18 +93,54 @@ func TestMigrateAddsInPerson(t *testing.T) {
 	}
 }
 
-func TestPlayersStopAtTwo(t *testing.T) {
+func TestPlayersAllowMoreThanTwo(t *testing.T) {
 	db := openTestDB(t)
 	if err := Migrate(db); err != nil {
 		t.Fatal(err)
 	}
 	insertPlayer(t, db, "ada")
 	insertPlayer(t, db, "bea")
-	if _, err := db.Exec(`INSERT INTO players (username, password_hash, created_at) VALUES ('cy', 'x', ?)`, now()); err == nil {
-		t.Fatal("inserted a third player")
+	if _, err := db.Exec(`INSERT INTO players (username, password_hash, created_at) VALUES ('cy', 'x', ?)`, now()); err != nil {
+		t.Fatal(err)
 	}
 	if _, err := db.Exec(`INSERT INTO players (username, password_hash, created_at) VALUES ('ada', 'x', ?)`, now()); err == nil {
 		t.Fatal("inserted a duplicate username")
+	}
+}
+
+func TestMigrateDropsPlayerCap(t *testing.T) {
+	db := openTestDB(t)
+	if _, err := db.Exec(`CREATE TABLE players (
+		id INTEGER PRIMARY KEY,
+		username TEXT NOT NULL UNIQUE,
+		password_hash TEXT NOT NULL,
+		created_at TEXT NOT NULL
+	)`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`
+		CREATE TRIGGER players_max_two
+		BEFORE INSERT ON players
+		WHEN (SELECT COUNT(*) FROM players) >= 2
+		BEGIN
+			SELECT RAISE(ABORT, 'only two players');
+		END`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO players (username, password_hash, created_at) VALUES ('ada', 'x', ?)`, now()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO players (username, password_hash, created_at) VALUES ('bea', 'x', ?)`, now()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO players (username, password_hash, created_at) VALUES ('cy', 'x', ?)`, now()); err == nil {
+		t.Fatal("old trigger allowed a third player")
+	}
+	if err := Migrate(db); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO players (username, password_hash, created_at) VALUES ('cy', 'x', ?)`, now()); err != nil {
+		t.Fatal(err)
 	}
 }
 

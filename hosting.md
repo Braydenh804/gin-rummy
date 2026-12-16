@@ -2,7 +2,7 @@
 
 The game process listens only on this computer (`127.0.0.1`). Passwords go over HTTPS once someone is joining from another device. Do not port-forward port 8080 to the internet.
 
-There are exactly two accounts. The first visit creates them, then setup closes. Use two different browsers, or one normal window and one private window. One browser profile shares a single login, so both people would be the same player.
+The first visit creates the first two accounts, then setup closes. Add later accounts from the Admin page. There is no public registration. A player changes their own password on Settings. Resetting a password on Admin signs that person's other browsers out. Use two different browsers, or one normal window and one private window. One browser profile shares a single login, so both people would be the same player.
 
 A password must be at least 8 characters. Keep `SESSION_SECRET` the same across restarts. If it changes, both of you have to log in again. The accounts stay in the database.
 
